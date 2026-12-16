@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#ffe3ec">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Cute">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon.svg">
+  <title>Pour toi 🌸</title>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: linear-gradient(#ffe3ec, #fff6e9); font-family: system-ui, sans-serif; touch-action: manipulation; }
+    canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
+    #card { position: fixed; left: 50%; top: 14%; transform: translateX(-50%) translateY(10px); width: min(84vw, 380px); padding: 20px 22px; border-radius: 22px; background: rgba(255,255,255,.75); backdrop-filter: blur(8px); box-shadow: 0 8px 30px rgba(255,120,160,.25); text-align: center; color: #8a3b55; opacity: 0; transition: opacity 1.2s ease 1.5s, transform 1.2s ease 1.5s; }
+    #card.show { opacity: 1; transform: translateX(-50%); }
+    #card small { display: block; opacity: .7; margin-bottom: 8px; }
+    #card p { margin: 0; font-size: 1.15rem; line-height: 1.45; }
+    #hint { position: fixed; bottom: calc(14px + env(safe-area-inset-bottom)); width: 100%; text-align: center; color: #b36a85; font-size: .85rem; opacity: .8; pointer-events: none; }
+  </style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <div id="card"><small id="date"></small><p id="msg"></p></div>
+  <div id="hint">Touche l'écran pour faire pousser des fleurs 🌷</div>
+  <script src="app.js"></script>
+</body>
+</html>
