@@ -1,4 +1,4 @@
-const CACHE = 'cute-v4';
+const CACHE = 'cute-v5';
 const FILES = ['./', 'index.html', 'fleurs.html', 'hello.js', 'push.js', 'app.js', 'manifest.webmanifest', 'icon.svg'];
 
 self.addEventListener('install', e => {
@@ -11,7 +11,8 @@ self.addEventListener('activate', e => {
 });
 // Réseau d'abord (pour voir les mises à jour), cache en secours hors-ligne
 self.addEventListener('fetch', e => {
-  e.respondWith(fetch(e.request).catch(() => caches.match(e.request)));
+  // no-cache : on ignore le cache HTTP du navigateur pour toujours voir la dernière version
+  e.respondWith(fetch(e.request, { cache: 'no-cache' }).catch(() => caches.match(e.request)));
 });
 
 // ---- Notifications push ----
