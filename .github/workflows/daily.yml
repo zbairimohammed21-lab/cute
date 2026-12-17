@@ -1,0 +1,65 @@
+name: Œuvres et notification
+
+# 20:00 UTC : publie les œuvres de la file prévues d'ici demain (art/_pending → art/live).
+#             Elles restent invisibles jusqu'à leur heure "showAt" (06:00 heure du téléphone par défaut).
+# 07:00 UTC : notification du matin (« nouvelle surprise » si une œuvre est apparue aujourd'hui).
+on:
+  schedule:
+    - cron: '0 20 * * *'
+    - cron: '0 7 * * *'
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'Que faire ?'
+        type: choice
+        options: [publier, notifier]
+        default: publier
+      now:
+        description: "publier : montrer la prochaine œuvre tout de suite (sans attendre sa date)"
+        type: boolean
+        default: false
+      message:
+        description: 'notifier : message personnalisé (vide = automatique)'
+        required: false
+
+permissions:
+  contents: write
+
+concurrency: art
+
+jobs:
+  publish:
+    if: github.event.schedule == '0 20 * * *' || inputs.action == 'publier'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - id: art
+        run: node tools/art.mjs publish ${{ inputs.now && '--now' || '' }}
+      - if: steps.art.outputs.published != ''
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A art
+          git commit -m "Œuvre publiée : ${{ steps.art.outputs.published }}"
+          git push
+
+  notify:
+    if: github.event.schedule == '0 7 * * *' || inputs.action == 'notifier'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - id: art
+        run: echo "new=$(node tools/art.mjs is-new-today)" >> "$GITHUB_OUTPUT"
+      - run: npm install --no-save web-push@4
+      - run: node push/send.mjs
+        env:
+          VAPID_PUBLIC: ${{ secrets.VAPID_PUBLIC }}
+          VAPID_PRIVATE: ${{ secrets.VAPID_PRIVATE }}
+          PUSH_SUBSCRIPTION: ${{ secrets.PUSH_SUBSCRIPTION }}
+          MESSAGE: ${{ inputs.message || (steps.art.outputs.new == 'yes' && 'Une nouvelle surprise t''attend 💌' || '') }}

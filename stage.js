@@ -1,0 +1,81 @@
+// Affiche l'œuvre du moment : la dernière de art/live/index.json dont l'heure "showAt"
+// (heure locale du téléphone, ex. "2026-12-18T06:00") est passée. Change toute seule à l'heure prévue.
+//
+// Aperçu local (avec `node tools/art.mjs preview`) :
+//   fleurs.html?preview=<id>             montre une œuvre des brouillons / de la file d'attente
+//   fleurs.html?at=2026-12-18T06:00      simule l'heure du téléphone (ce qu'elle verra à ce moment-là)
+(() => {
+  const qs = new URLSearchParams(location.search);
+  const PREVIEW_ID = qs.get('preview');
+  const AT = qs.get('at');
+  const t0 = Date.now(), atMs = AT ? new Date(AT).getTime() : null;
+  const now = () => atMs ? atMs + (Date.now() - t0) : Date.now();
+  const stage = document.getElementById('stage');
+  let items = [], shownKey = null;
+
+  function banner(text) {
+    const b = document.createElement('div');
+    b.id = 'preview'; b.textContent = text;
+    document.body.append(b);
+  }
+
+  function fitAscii(pre) {
+    const lines = pre.textContent.split('\n');
+    const cols = Math.max(1, ...lines.map(l => [...l].length));
+    const box = stage.firstElementChild;
+    const cs = getComputedStyle(box);
+    const w = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    const h = box.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    pre.style.fontSize = Math.max(5, Math.min(24, w / (cols * 0.62), h / (lines.length * 1.18))) + 'px';
+  }
+
+  async function show(base, type) {
+    const key = base + type;
+    if (key === shownKey) return;
+    shownKey = key;
+    if (type === 'ascii') {
+      const box = document.createElement('div'); box.id = 'ascii';
+      const pre = document.createElement('pre');
+      box.append(pre); stage.replaceChildren(box);
+      try { pre.textContent = (await (await fetch(base + 'art.txt', { cache: 'no-cache' })).text()).replace(/\s+$/, ''); }
+      catch (_) { pre.textContent = '♡'; }
+      fitAscii(pre);
+    } else {
+      const f = document.createElement('iframe');
+      f.id = 'art'; f.title = 'Pour toi'; f.src = base + 'art.html' + (qs.has('skip') ? '?skip' : ''); // &skip : saute l'animation d'entrée (tests)
+      stage.replaceChildren(f);
+    }
+  }
+
+  function current() {
+    const t = now();
+    const ok = items.filter(i => new Date(i.showAt).getTime() <= t);
+    return ok.length ? ok[ok.length - 1] : items[0];
+  }
+
+  async function refresh(refetch) {
+    if (refetch || !items.length) {
+      try {
+        const r = await fetch('art/live/index.json', { cache: 'no-cache' });
+        if (r.ok) items = (await r.json()).sort((a, b) => a.showAt < b.showAt ? -1 : 1);
+      } catch (_) { /* hors ligne : on garde la liste connue */ }
+    }
+    const it = current();
+    if (it) show(`art/live/${it.id}/`, it.type);
+  }
+
+  addEventListener('resize', () => { const pre = stage.querySelector('pre'); if (pre) fitAscii(pre); });
+
+  if (PREVIEW_ID) {
+    fetch('art/_lookup?id=' + encodeURIComponent(PREVIEW_ID)).then(r => r.json()).then(x => {
+      show(x.base, x.type);
+      banner(`APERÇU · ${PREVIEW_ID} · ${x.where}${x.date ? ' · prévue le ' + x.date : ''}`);
+    }).catch(() => banner(`APERÇU : « ${PREVIEW_ID} » introuvable (serveur d'aperçu lancé ?)`));
+    return;
+  }
+  if (AT) banner(`SIMULATION · heure du téléphone : ${AT.replace('T', ' ')}`);
+
+  refresh(true);
+  setInterval(() => refresh(false), 30000);                                         // bascule pile à l'heure si la page est ouverte
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(true); }); // et en revenant sur l'appli
+})();

@@ -1,5 +1,5 @@
-const CACHE = 'cute-v5';
-const FILES = ['./', 'index.html', 'fleurs.html', 'hello.js', 'push.js', 'app.js', 'manifest.webmanifest', 'icon.svg'];
+const CACHE = 'cute-v6';
+const FILES = ['./', 'index.html', 'fleurs.html', 'stage.js', 'push.js', 'app.js', 'manifest.webmanifest', 'icon.svg', 'art/live/index.json'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)));
@@ -9,10 +9,15 @@ self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))));
   self.clients.claim();
 });
-// Réseau d'abord (pour voir les mises à jour), cache en secours hors-ligne
+// Réseau d'abord (pour voir les mises à jour), cache en secours hors-ligne.
+// Chaque fichier chargé avec succès est gardé en cache (les œuvres restent visibles sans réseau).
 self.addEventListener('fetch', e => {
+  if (e.request.method !== 'GET' || !e.request.url.startsWith(self.registration.scope)) return;
   // no-cache : on ignore le cache HTTP du navigateur pour toujours voir la dernière version
-  e.respondWith(fetch(e.request, { cache: 'no-cache' }).catch(() => caches.match(e.request)));
+  e.respondWith(fetch(e.request, { cache: 'no-cache' }).then(r => {
+    if (r.ok) { const copy = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); }
+    return r;
+  }).catch(() => caches.match(e.request, { ignoreSearch: true })));
 });
 
 // ---- Notifications push ----

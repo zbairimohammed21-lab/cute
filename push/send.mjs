@@ -1,6 +1,6 @@
-// Envoie la notification du jour. Lancé par GitHub Actions (voir .github/workflows/push.yml).
+// Envoie la notification du jour. Lancé par GitHub Actions (voir .github/workflows/daily.yml).
 // Secrets requis : VAPID_PUBLIC, VAPID_PRIVATE, PUSH_SUBSCRIPTION (le JSON copié depuis l'app).
-import webpush from 'web-push';
+import * as webpush from 'web-push'; // web-push 4 : exports nommés seulement (pas de default)
 import { readFileSync } from 'node:fs';
 
 const { VAPID_PUBLIC, VAPID_PRIVATE, PUSH_SUBSCRIPTION } = process.env;
