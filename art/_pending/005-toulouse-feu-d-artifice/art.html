@@ -1,0 +1,617 @@
+<!DOCTYPE html>
+<!-- Toulouse la nuit, en ASCII : Saint-Sernin, le Capitole, le dôme de la Grave, les Jacobins, le Pont Neuf sur la Garonne.
+     Un feu d'artifice monte, éclate, éclaire la ville et se reflète dans l'eau ; final : un cœur, puis « 2027 » / « كا نبغيك ».
+     Toucher le ciel lance une fusée vers le doigt.
+     Deux silhouettes main dans la main regardent le spectacle depuis le quai ; les toucher fait apparaître un cœur.
+     Tests : art.html?t=26 commence au cœur, ?t=29 au texte « 2027 », ?t=73 au texte arabe, ?love un cœur au-dessus du couple. -->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #04020a; touch-action: none; -webkit-user-select: none; user-select: none; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+'use strict';
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const MONO = 'ui-monospace, "Droid Sans Mono", "Roboto Mono", "Cascadia Mono", Menlo, Consolas, monospace';
+const ASPECT = 1.75;                                   // hauteur / largeur d'une case de texte
+const LOOP = 44;                                       // durée d'un spectacle complet (s), puis ça recommence
+const qs = new URLSearchParams(location.search);
+const LOVE_TEST = qs.has('love');
+const START_AT = qs.has('t') ? +qs.get('t') : (qs.has('skip') ? 26 : 0);
+const TAU = Math.PI * 2;
+
+// ---------------------------------------------------------------- outils
+const seeded = a => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+const R = Math.random, rr = (a, b) => a + (b - a) * R(), pick = a => a[Math.floor(R() * a.length)];
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
+const C = {
+  rose: hex('#ff5c8a'), violette: hex('#a77bff'), or: hex('#ffcf6b'), blanc: hex('#fff4e6'),
+  ciel: hex('#7ad7ff'), menthe: hex('#8affc1'), rouge: hex('#ff4d5e'), corail: hex('#ff9a6b'), lilas: hex('#d7a6ff'),
+};
+// la violette de Toulouse et la Ville rose reviennent plus souvent
+const PAL = [C.rose, C.rose, C.violette, C.violette, C.lilas, C.or, C.blanc, C.ciel, C.menthe, C.rouge, C.corail];
+
+// ---------------------------------------------------------------- monuments (chaque ligne est centrée)
+const centered = lines => { const m = Math.max(...lines.map(l => l.length)); return lines.map(l => ' '.repeat(Math.floor((m - l.length) / 2)) + l); };
+const SAINT_SERNIN = centered([
+  '+', '|', '/^\\', '/___\\', '|^ ^|', '/_____\\', '|^ ^ ^|', '/_______\\', '|^ ^ ^ ^|', '/_________\\', '|^ ^ ^ ^ ^|',
+  '_____/___________\\_____',
+  '/     |^ ^ ^ ^ ^ ^|     \\',
+  '|w w w|___________|w w w|',
+  '|w w w|  |^| |^|  |w w w|',
+]);
+const DOME = centered(['+', '_|_', '(___)', ".-'''''-.", '/ : : : : \\', '|_________|', '|w|  w  |w|', '|_|_____|_|']);
+const JACOBINS = centered(['^', '/_\\', '|^|', '|:|', '|^|', '|:|', '|^|', '/|:|\\', '|___|']);
+const CAPITOLE = centered([
+  '_/^\\_',
+  '________/_____\\________',
+  '|=====================|',
+  '|w || || || || || || w|',
+  '|w || || || || || || w|',
+  '|^ ^ ^ ^ ^ ^ ^ ^ ^ ^ ^|',
+]);
+const ARIANE = centered(['^', '/ \\', '| |', '|=|', '| |', '/| |\\', '/_|_|_\\']);
+const MOON = ['   .-""-.', "  /  .-'", ' |  /', ' |  |', ' |  \\', "  \\  '-.", "   '-..-'"];
+const LOVE = [',d88b.d88b,', '88888888888', "`Y8888888Y'", "  `Y888Y'  ", "    `Y'    "];   // le cœur qui apparaît au-dessus d'eux
+// couleurs : maisons, Jacobins, Saint-Sernin, dôme, Capitole, Ariane, pont, quai
+const CITY_COL = ['#a3566c', '#d9806e', '#ffb08a', '#f0c77a', '#ff9aaa', '#c9d4ff', '#c47767', '#6e3a4a'];
+
+// ---------------------------------------------------------------- état
+let W, H, dpr, cols, rows, cw, ch, fs, riverTop, baseRow, cityTop, moonCol, moonRow;
+let LR, LG, LB, mask, cityChar, cityColor, windows, stars;
+const layer = () => { const c = document.createElement('canvas'); return [c, c.getContext('2d')]; };
+const [bgC, bgX] = layer(), [cityC, cityX] = layer(), [litC, litX] = layer(), [tintC, tintX] = layer(), [coupleC, coupleX] = layer();
+let rockets = [], particles = [], glows = [], labels = [], loves = [], CLOCK = 0;
+let cpH, cpX, cpY;   // le couple : taille de l'homme (px), centre et sol
+let tapped = false;
+
+function stamp(lines, x0, bottom, color, solid = true) {
+  lines.forEach((line, i) => {
+    const y = bottom - (lines.length - 1 - i);
+    if (y < 0 || y >= rows) return;
+    const a = line.search(/\S/); if (a < 0) return;
+    const b = line.replace(/\s+$/, '').length - 1;
+    for (let j = a; j <= b; j++) {
+      const x = x0 + j, c = line[j];
+      if (x < 0 || x >= cols || (c === ' ' && !solid)) continue;
+      const k = y * cols + x;
+      mask[k] = 1; cityChar[k] = c === ' ' || c === '%' ? '' : c; cityColor[k] = color;
+    }
+  });
+}
+const place = (sprite, cx, color) => stamp(sprite, Math.round(cx) - Math.floor(sprite[0].length / 2), baseRow - 1, color);
+
+function house(rng) {
+  const w = 5 + Math.floor(rng() * 5), body = 2 + Math.floor(rng() * 4), flat = rng() < 0.35;
+  const inner = w - 2, win = Array.from({ length: inner }, (_, i) => i % 2 ? 'w' : ' ').join('');
+  const lines = flat ? ['_'.repeat(w)] : [' ' + '_'.repeat(inner) + ' ', '/' + '_'.repeat(inner) + '\\'];
+  for (let i = 0; i < body; i++) lines.push('|' + win + '|');
+  return { w, lines };
+}
+
+function build() {
+  const n = cols * rows;
+  LR = new Float32Array(n); LG = new Float32Array(n); LB = new Float32Array(n);
+  mask = new Uint8Array(n); cityChar = new Array(n).fill(''); cityColor = new Uint8Array(n);
+  const rng = seeded(31122026);
+
+  const riverRows = Math.max(5, Math.round(rows * 0.1));
+  riverTop = rows - riverRows; baseRow = riverTop - 1;
+
+  for (let x = -2; x < cols;) { const h = house(rng); stamp(h.lines, x, baseRow - 1, 0); x += h.w - 1; }
+  place(JACOBINS, cols * 0.25, 1);
+  place(SAINT_SERNIN, cols * 0.47, 2);
+  place(DOME, Math.max(6, cols * 0.13), 3);
+  place(CAPITOLE, Math.min(cols * 0.8, cols - 12), 4);
+  if (cols >= 70) place(ARIANE, cols * 0.95, 5);
+  stamp(['='.repeat(cols)], 0, baseRow, 7);
+  // le Pont Neuf, avec ses arches et ses « dégueuloirs » ronds
+  const bw = Math.round(cols * 0.62), rep = s => s.repeat(Math.ceil(bw / s.length)).slice(0, bw);
+  stamp([rep("O.-'''-."), rep('|/     \\'), rep('|       ')], 0, riverTop + 2, 6, false);
+  // au premier plan : le parapet du quai, où ils se tiennent
+  stamp(['='.repeat(cols)], 0, rows - 1, 7);
+  cpH = Math.min(H * 0.23, W * 0.5); cpX = W * 0.64; cpY = (rows - 1) * ch + 1;
+
+  windows = [];
+  for (let k = 0; k < n; k++) if (cityChar[k] === 'w') windows.push({ k, on: rng() < 0.55 });
+  cityTop = rows; for (let k = 0; k < n; k++) if (mask[k]) { cityTop = Math.floor(k / cols); break; }
+
+  moonCol = Math.round(cols * 0.14); moonRow = Math.max(2, Math.round(rows * 0.06));
+  stars = [];
+  for (let y = 0; y < cityTop - 2; y++) for (let x = 0; x < cols; x++) {
+    if (x >= moonCol - 2 && x <= moonCol + 10 && y >= moonRow - 1 && y <= moonRow + MOON.length) continue;
+    if (rng() < 0.05) stars.push({ x, y, c: pick(['.', '.', '.', "'", '+', '*']), ph: rng() * TAU, sp: 0.6 + rng() * 1.8 });
+  }
+}
+
+function renderBg() {
+  bgX.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const g = bgX.createLinearGradient(0, 0, 0, H), horizon = (baseRow + 1) * ch / H;
+  g.addColorStop(0, '#03020a'); g.addColorStop(horizon * 0.55, '#0c0820'); g.addColorStop(horizon * 0.9, '#22102e');
+  g.addColorStop(horizon, '#2e1434'); g.addColorStop(Math.min(1, horizon + 0.02), '#0b0818'); g.addColorStop(1, '#05040e');
+  bgX.fillStyle = g; bgX.fillRect(0, 0, W, H);
+  const mx = (moonCol + 4) * cw, my = (moonRow + 3.5) * ch, mg = bgX.createRadialGradient(mx, my, 0, mx, my, cw * 14);
+  mg.addColorStop(0, 'rgba(255,240,200,.16)'); mg.addColorStop(1, 'rgba(255,240,200,0)');
+  bgX.fillStyle = mg; bgX.fillRect(0, 0, W, H);
+  bgX.font = `${fs}px ${MONO}`; bgX.textBaseline = 'middle';
+  bgX.shadowColor = 'rgba(255,236,190,.8)'; bgX.shadowBlur = cw * 1.2;
+  bgX.fillStyle = '#fff1c9';
+  MOON.forEach((l, i) => [...l].forEach((c, j) => { if (c !== ' ') bgX.fillText(c, (moonCol + j) * cw, (moonRow + i + 0.5) * ch); }));
+  bgX.shadowBlur = 0;
+}
+
+function renderCity() {
+  for (const X of [cityX, litX]) { X.setTransform(dpr, 0, 0, dpr, 0, 0); X.clearRect(0, 0, W, H); X.font = `${fs}px ${MONO}`; X.textBaseline = 'middle'; }
+  cityX.fillStyle = '#130916';
+  for (let k = 0; k < mask.length; k++) if (mask[k]) cityX.fillRect((k % cols) * cw - 0.5, Math.floor(k / cols) * ch - 0.5, cw + 1, ch + 1);
+  const isWin = new Map(windows.map(w => [w.k, w.on]));
+  litX.fillStyle = '#ffffff';
+  for (let k = 0; k < mask.length; k++) {
+    const c = cityChar[k]; if (!c) continue;
+    const x = (k % cols) * cw, y = (Math.floor(k / cols) + 0.5) * ch;
+    if (isWin.has(k)) {
+      const on = isWin.get(k);
+      cityX.fillStyle = on ? '#ffcf6b' : '#4a2a3a'; cityX.fillText(on ? '#' : '.', x, y);
+    } else {
+      cityX.fillStyle = CITY_COL[cityColor[k]]; cityX.fillText(c, x, y);
+      litX.fillText(c, x, y);
+    }
+  }
+}
+
+function resize() {
+  dpr = Math.min(devicePixelRatio || 1, 2);
+  W = innerWidth; H = innerHeight;
+  cols = W < 700 ? 56 : Math.round(W / 10);
+  cw = W / cols; ch = cw * ASPECT; rows = Math.ceil(H / ch);
+  ctx.font = `100px ${MONO}`;
+  fs = cw * 100 / ctx.measureText('M').width;            // une lettre = exactement une case
+  for (const c of [cv, bgC, cityC, litC, tintC, coupleC]) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  build(); renderBg(); renderCity();   // les fusées en vol continuent (la barre d'adresse du téléphone redimensionne souvent)
+}
+
+// ---------------------------------------------------------------- feu d'artifice
+function launch(tx, ty, type, color, size = 1, text = null, user = false) {
+  const x0 = clamp(tx + rr(-0.06, 0.06) * W, cw * 2, W - cw * 2), y0 = baseRow * ch;
+  const g = 0.55 * H, h = Math.max(ch * 4, y0 - ty), vy = -Math.sqrt(2 * g * h), T = -vy / g;
+  rockets.push({ x: x0, y: y0, vx: (tx - x0) / T, vy, g, age: 0, type, color: color || pick(PAL), size, text, user });
+}
+const launchRandom = (size = 1) => launch(rr(0.2, 0.8) * W, rr(0.18, 0.46) * H, pick(['peony', 'peony', 'ring', 'double', 'crackle', 'willow']), null, size * rr(0.8, 1.15));
+
+function textTargets(text, rowCenter) {
+  const [oc, o] = layer();
+  oc.width = cols; oc.height = rows;
+  const FONT = 'bold {f}px "Noto Kufi Arabic", "Segoe UI", system-ui, sans-serif';
+  const lines = text.split('|'), maxRows = lines.length > 1 ? 13 : 11, gap = 2;
+  const sizes = lines.map(l => {
+    let f = maxRows * ASPECT;
+    o.font = FONT.replace('{f}', f);
+    const w = o.measureText(l).width;
+    return w > cols * 0.9 ? f * cols * 0.9 / w : f;
+  });
+  const total = sizes.reduce((a, f) => a + f / ASPECT, 0) + gap * (lines.length - 1);
+  o.fillStyle = '#fff'; o.textAlign = 'center'; o.textBaseline = 'middle';
+  let y = rowCenter - total / 2;
+  const label = [];
+  lines.forEach((l, i) => {
+    const hRows = sizes[i] / ASPECT;
+    o.setTransform(1, 0, 0, 1 / ASPECT, cols / 2, y + hRows / 2);
+    o.font = FONT.replace('{f}', sizes[i]);
+    o.fillText(l, 0, 0);
+    label.push({ s: l, px: sizes[i] * cw, y: (y + hRows / 2) * ch });   // 1 unité = cw pixels dans les deux sens
+    y += hRows + gap;
+  });
+  const d = o.getImageData(0, 0, cols, rows).data, out = [];
+  for (let yy = 0; yy < rows; yy++) for (let x = 0; x < cols; x++) if (d[(yy * cols + x) * 4 + 3] > 110) out.push([(x + 0.5) * cw, (yy + 0.5) * ch, x / cols]);
+  return { pts: out, label };
+}
+
+function burst(x, y, type, c, size, text, user) {
+  const Rr = size * Math.min(W, H * 0.7) * 0.23, V = Rr * 2.45;
+  glows.push({ x, y, c, I: Math.min(1.2, size), k: 1.5 });
+  if (user) try { navigator.vibrate && navigator.vibrate(12); } catch (_) {}
+  const P = (vx, vy, o = {}) => particles.push(Object.assign({ x, y, px: x, py: y, vx, vy, drag: 0.955, g: 0.10 * H, age: 0, life: rr(1.4, 2.1), c, a: 1.25, fl: false }, o));
+  const sphere = (n, s, o) => { for (let i = 0; i < n; i++) { const a = R() * TAU, z = R() * 2 - 1, v = s * Math.sqrt(1 - z * z) * rr(0.93, 1.05); P(Math.cos(a) * v, Math.sin(a) * v, o && o()); } };
+
+  if (type === 'peony') sphere(78, V);
+  else if (type === 'crackle') sphere(80, V, () => ({ c: R() < 0.5 ? C.blanc : c, fl: true }));
+  else if (type === 'double') { sphere(60, V); const c2 = pick(PAL); for (let i = 0; i < 36; i++) { const a = i / 36 * TAU; P(Math.cos(a) * V * 0.5, Math.sin(a) * V * 0.5, { c: c2, life: rr(1.1, 1.5) }); } }
+  else if (type === 'ring') {
+    const sq = rr(0.3, 1), rot = R() * Math.PI;
+    for (let i = 0; i < 60; i++) { const a = i / 60 * TAU, ax = Math.cos(a), ay = Math.sin(a) * sq; P((ax * Math.cos(rot) - ay * Math.sin(rot)) * V, (ax * Math.sin(rot) + ay * Math.cos(rot)) * V, { life: rr(1.5, 1.9) }); }
+    sphere(14, V * 0.3, () => ({ c: C.blanc, life: rr(0.6, 1) }));
+  }
+  else if (type === 'willow') sphere(80, V * 0.85, () => ({ c: C.or, drag: 0.93, g: 0.17 * H, life: rr(2.6, 3.4), a: 0.95 }));
+  else if (type === 'heart') {
+    for (let i = 0; i < 120; i++) {
+      const t = i / 120 * TAU, hx = 16 * Math.sin(t) ** 3, hy = -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t));
+      P(hx / 16 * V * 1.05, (hy / 16 + 0.15) * V * 1.05, { g: 0.02 * H, life: rr(2.5, 2.9), c: i % 4 ? C.rose : C.blanc, a: 1.6 });
+    }
+    sphere(20, V * 0.25, () => ({ c: C.or, life: rr(0.8, 1.3) }));
+  }
+  else if (type === 'text') {
+    glows.push({ x, y, c: C.rose, I: 0.6, k: 0.09 });
+    const T = textTargets(text, y / ch);
+    // l'arabe est trop fin pour l'ASCII seul : les étincelles se rassemblent, puis le vrai texte s'allume au milieu
+    if (/[^\x00-\x7F]/.test(text)) labels.push({ lines: T.label, t0: CLOCK + 1.0, t1: CLOCK + 6.4 });
+    for (const [tx, ty, u] of T.pts)
+      particles.push({ kind: 'text', x, y, px: x, py: y, sx: x + rr(-6, 6), sy: y + rr(-6, 6), tx, ty, age: rr(-0.15, 0), form: 1.3, hold: 6.3, life: 8.2, c: u < 0.5 ? mix3(C.rose, C.lilas, u * 2) : mix3(C.lilas, C.or, u * 2 - 1), a: 0.95 });
+    sphere(40, V * 0.7, () => ({ c: C.blanc, life: rr(0.7, 1.1), fl: true }));
+  }
+}
+const mix3 = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
+
+function deposit(x0, y0, x1, y1, c, amt) {
+  const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / (cw * 0.8)));
+  for (let i = 1; i <= n; i++) {
+    const x = Math.floor((x0 + (x1 - x0) * i / n) / cw), y = Math.floor((y0 + (y1 - y0) * i / n) / ch);
+    if (x < 0 || y < 0 || x >= cols || y >= riverTop) continue;
+    const k = y * cols + x;
+    LR[k] = Math.max(LR[k], c[0] * amt); LG[k] = Math.max(LG[k], c[1] * amt); LB[k] = Math.max(LB[k], c[2] * amt);
+  }
+}
+
+function update(dt) {
+  for (let i = rockets.length - 1; i >= 0; i--) {
+    const r = rockets[i], px = r.x, py = r.y;
+    r.age += dt; r.vy += r.g * dt; r.x += r.vx * dt + Math.sin(r.age * 24) * 0.25; r.y += r.vy * dt;
+    deposit(px, py, r.x, r.y, C.or, 0.45);
+    if (R() < 0.7) particles.push({ x: r.x, y: r.y, px: r.x, py: r.y, vx: rr(-18, 18), vy: rr(10, 50), drag: 0.95, g: 0.25 * H, age: 0, life: rr(0.25, 0.55), c: C.or, a: 0.4, fl: false });
+    if (r.vy >= 0) { rockets.splice(i, 1); burst(r.x, r.y, r.type, r.color, r.size, r.text, r.user); }
+  }
+  const k60 = dt * 60;
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.age += dt; p.px = p.x; p.py = p.y;
+    if (p.age > p.life) { particles.splice(i, 1); continue; }
+    let b;
+    if (p.kind === 'text') {
+      if (p.age < 0) continue;
+      if (p.age < p.form) {
+        const e = 1 - (1 - p.age / p.form) ** 3;
+        p.x = p.sx + (p.tx - p.sx) * e; p.y = p.sy + (p.ty - p.sy) * e; b = p.a;
+      } else if (p.age < p.hold) {
+        p.x = p.tx; p.y = p.ty; b = p.a * (0.72 + 0.4 * R());
+      } else {
+        if (!p.rel) { p.rel = true; p.vx = rr(-12, 12); p.vy = rr(-14, 6); }
+        p.vy += 0.12 * H * dt; p.x += p.vx * dt; p.y += p.vy * dt;
+        const u = (p.age - p.hold) / (p.life - p.hold); b = p.a * (1 - u) * (R() < 0.85 ? 1 : 0.2);
+      }
+    } else {
+      const d = Math.pow(p.drag, k60);
+      p.vx *= d; p.vy *= d; p.vy += p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt;
+      const u = p.age / p.life;
+      b = p.a * Math.pow(1 - u, 1.4);
+      if (p.fl && u > 0.45) b *= R() < 0.45 ? 1.6 : 0.08;
+    }
+    deposit(p.px, p.py, p.x, p.y, p.c, b);
+  }
+  for (let i = glows.length - 1; i >= 0; i--) { glows[i].I -= dt * glows[i].k; if (glows[i].I <= 0) glows.splice(i, 1); }
+  if (particles.length > 3000) particles.splice(0, particles.length - 3000);
+}
+
+// ---------------------------------------------------------------- rendu
+const RAMP = '.:-=+*#%@';
+const colCache = new Map();
+function cellColor(r, g, b, I) {
+  const m = Math.max(r, g, b, 1e-3), s = Math.min(1, 0.4 + I * 0.75), wt = clamp((I - 1) * 0.7);
+  const q = v => Math.round(clamp((v / m * s) * (1 - wt) + wt) * 31);
+  const key = q(r) << 10 | q(g) << 5 | q(b);
+  let str = colCache.get(key);
+  if (!str) { str = `rgb(${(key >> 10 & 31) * 8.2 | 0},${(key >> 5 & 31) * 8.2 | 0},${(key & 31) * 8.2 | 0})`; colCache.set(key, str); }
+  return str;
+}
+
+let lastWin = 0;
+function render(t, dt) {
+  ctx.globalAlpha = 1;
+  ctx.drawImage(bgC, 0, 0, W, H);
+
+  // lueur des explosions dans le ciel
+  let tr = 0, tg = 0, tb = 0, ti = 0;
+  ctx.globalCompositeOperation = 'lighter';
+  for (const g of glows) {
+    const I = Math.min(1, g.I), rad = Math.max(W, H) * 0.55, gr = ctx.createRadialGradient(g.x, g.y, 0, g.x, g.y, rad);
+    gr.addColorStop(0, `rgba(${g.c.map(v => v * 255 | 0).join(',')},${0.2 * I})`); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = gr; ctx.fillRect(0, 0, W, H);
+    tr += g.c[0] * I; tg += g.c[1] * I; tb += g.c[2] * I; ti += I;
+  }
+  ctx.globalCompositeOperation = 'source-over';
+
+  ctx.font = `${fs}px ${MONO}`; ctx.textBaseline = 'middle';
+
+  // étoiles
+  for (const s of stars) {
+    const k = s.y * cols + s.x;
+    if (Math.max(LR[k], LG[k], LB[k]) > 0.08) continue;
+    const a = 0.25 + 0.7 * Math.sin(t * s.sp + s.ph) ** 2;
+    ctx.fillStyle = `rgba(255,236,248,${a.toFixed(2)})`;
+    ctx.fillText(s.c, s.x * cw, (s.y + 0.5) * ch);
+  }
+
+  // lumière du feu d'artifice (avec traînées)
+  const decay = Math.pow(0.8, dt * 60);
+  for (let y = 0; y < riverTop; y++) for (let x = 0; x < cols; x++) {
+    const k = y * cols + x;
+    const r = LR[k] *= decay, g = LG[k] *= decay, b = LB[k] *= decay;
+    const I = Math.max(r, g, b);
+    if (I < 0.05 || mask[k]) continue;
+    ctx.fillStyle = cellColor(r, g, b, I);
+    ctx.fillText(RAMP[Math.min(8, Math.floor(I * 7.5))], x * cw, (y + 0.5) * ch);
+  }
+  for (const r of rockets) {
+    const x = Math.floor(r.x / cw), y = Math.floor(r.y / ch);
+    if (x < 0 || x >= cols || y < 0 || y >= riverTop || mask[y * cols + x]) continue;
+    ctx.fillStyle = '#fff3d6'; ctx.fillText('|', x * cw, (y + 0.5) * ch);
+  }
+
+  for (let i = labels.length - 1; i >= 0; i--) {
+    const L = labels[i];
+    if (t > L.t1) { labels.splice(i, 1); continue; }
+    const a = clamp((t - L.t0) / 0.9) * clamp((L.t1 - t) / 0.8);
+    if (a <= 0) continue;
+    ctx.save();
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.shadowColor = `rgba(255,92,138,${(0.9 * a).toFixed(2)})`; ctx.shadowBlur = cw * 2.2;
+    ctx.fillStyle = `rgba(255,228,240,${(0.92 * a).toFixed(2)})`;
+    for (const l of L.lines) { ctx.font = `bold ${l.px}px "Noto Kufi Arabic", "Segoe UI", system-ui, sans-serif`; ctx.fillText(l.s, W / 2, l.y); }
+    ctx.restore();
+  }
+  ctx.font = `${fs}px ${MONO}`; ctx.textBaseline = 'middle';
+
+  // la Garonne : vaguelettes + reflets du ciel
+  const riverRows = rows - riverTop;
+  for (let y = riverTop; y < rows; y++) {
+    const d = y - riverTop, depth = (d + 0.5) / riverRows;
+    const src = Math.max(0, Math.floor((baseRow - 1) * (1 - (d + 1) / (riverRows + 1))));
+    for (let x = 0; x < cols; x++) {
+      const k = y * cols + x;
+      if (mask[k]) continue;
+      const wob = Math.round(Math.sin(t * 1.6 + y * 1.9 + x * 0.15) * 1.3);
+      const sk = src * cols + clamp(x + wob, 0, cols - 1);
+      const fade = 0.55 * (1 - depth * 0.45);
+      const r = LR[sk] * fade, g = LG[sk] * fade, b = LB[sk] * fade, I = Math.max(r, g, b);
+      const rip = Math.sin(x * 0.55 + t * 1.1 + y * 2.3) + 0.8 * Math.sin(x * 0.17 - t * 0.7 + y * 1.1);
+      if (I > 0.06 && rip > -0.6) { ctx.fillStyle = cellColor(r, g, b, I); ctx.fillText(rip > 0.7 ? '=' : '~', x * cw, (y + 0.5) * ch); }
+      else if (Math.abs(x - moonCol - 4) <= 1 + d * 0.35 && rip > -0.2) { ctx.fillStyle = `rgba(255,236,190,${(0.45 - depth * 0.25).toFixed(2)})`; ctx.fillText(rip > 0.6 ? '=' : '-', x * cw, (y + 0.5) * ch); }
+      else if (rip > 0.95) { ctx.fillStyle = '#2c386c'; ctx.fillText('~', x * cw, (y + 0.5) * ch); }
+      else if (rip > 0.35 && (x + y) % 3 === 0) { ctx.fillStyle = '#1d2550'; ctx.fillText('-', x * cw, (y + 0.5) * ch); }
+    }
+  }
+
+  // la ville, éclairée par les explosions
+  if (t - lastWin > 1.3) { lastWin = t; const w = pick(windows); if (w) { w.on = !w.on; renderCity(); } }
+  ctx.drawImage(cityC, 0, 0, W, H);
+  if (ti > 0.02) {
+    tintX.setTransform(1, 0, 0, 1, 0, 0); tintX.globalCompositeOperation = 'source-over';
+    tintX.clearRect(0, 0, tintC.width, tintC.height); tintX.drawImage(litC, 0, 0);
+    tintX.globalCompositeOperation = 'source-atop';
+    tintX.fillStyle = `rgb(${[tr, tg, tb].map(v => clamp(v / ti) * 255 | 0).join(',')})`;
+    tintX.fillRect(0, 0, tintC.width, tintC.height);
+    ctx.globalAlpha = Math.min(0.75, ti * 0.55);
+    ctx.drawImage(tintC, 0, 0, W, H);
+    ctx.globalAlpha = 1;
+  }
+
+  // eux deux, à contre-jour : silhouette noire, halo de la couleur des explosions
+  drawCouple(t);
+  const rim = ti > 0.02 ? [tr, tg, tb].map(v => clamp(v / ti)) : [1, 0.62, 0.75];
+  const ra = Math.min(0.95, 0.4 + ti * 0.5);
+  ctx.save();
+  ctx.shadowColor = `rgba(${rim.map(v => v * 255 | 0).join(',')},${ra.toFixed(2)})`;
+  ctx.shadowBlur = cpH * (0.05 + Math.min(0.06, ti * 0.04));
+  ctx.drawImage(coupleC, 0, 0, W, H);
+  ctx.shadowBlur = cpH * 0.015;                     // un liseré plus net sur les contours
+  ctx.drawImage(coupleC, 0, 0, W, H);
+  ctx.restore();
+  drawCoupleDetails(`rgba(${rim.map(v => v * 255 | 0).join(',')},${Math.min(0.85, 0.45 + ti * 0.4).toFixed(2)})`);
+
+  // les petits cœurs au-dessus du couple : ils éclosent, montent doucement et s'effacent
+  for (let i = loves.length - 1; i >= 0; i--) {
+    const L = loves[i], age = t - L.t0;
+    if (age > 2.4) { loves.splice(i, 1); continue; }
+    const u = clamp(age / 0.35), pop = 1 + 2.7 * (u - 1) ** 3 + 1.7 * (u - 1) ** 2;   // effet « pop » (léger rebond)
+    const s = Math.max(0.05, pop) * 1.25, a = clamp((2.4 - age) / 0.9);
+    const cx = cpX + 0.03 * cpH + L.dx, cy = cpY - cpH * 1.12 - age * 1.6 * ch;
+    ctx.save();
+    ctx.translate(cx, cy); ctx.scale(s, s);
+    ctx.font = `bold ${fs}px ${MONO}`; ctx.textBaseline = 'middle';
+    ctx.shadowColor = `rgba(255,60,120,${a.toFixed(2)})`; ctx.shadowBlur = cw * 2.2;
+    ctx.fillStyle = `rgba(255,105,150,${a.toFixed(2)})`;
+    LOVE.forEach((l, r) => ctx.fillText(l, -5.5 * cw, (r - 2) * ch));
+    ctx.restore();
+    if (age < 0.8) for (const [ox, oy, c] of L.sparks) {   // quelques étincelles autour
+      ctx.fillStyle = `rgba(255,236,190,${(1 - age / 0.8).toFixed(2)})`;
+      ctx.fillText(c, cx + ox * cw * (0.6 + age), cy + oy * ch * (0.6 + age));
+    }
+  }
+
+  // petite invitation, jusqu'au premier toucher
+  if (!tapped && t > 7) {
+    ctx.fillStyle = `rgba(255,214,232,${(0.3 + 0.25 * Math.sin(t * 2)).toFixed(2)})`;
+    ctx.textAlign = 'center'; ctx.fillText('touche le ciel... ou nous deux', W / 2, 1.6 * ch); ctx.textAlign = 'left';
+  }
+}
+
+// Le couple vu de dos, d'après leur photo : lui plus grand (elle ≈ 0,93), cheveux courts bouclés, pull, pantalon large ;
+// elle, longs cheveux ondulés jusqu'à la poitrine, pull, pantalon très large et fluide ; il la tient par la taille
+// et elle penche la tête vers son épaule.
+// Unités : 1 = taille de l'homme ; x = 0 au centre du couple, y = 0 au sol, vers le haut négatif.
+// Formes : { k:'e' ellipse } { k:'b' contour lissé } { k:'l' trait épais arrondi (bras, jambes) }.
+function coupleShapes(t) {
+  const wind = Math.sin(t * 1.3) * 0.5 + Math.sin(t * 2.9 + 1) * 0.25;   // brise irrégulière, entre -0.75 et 0.75
+  const E = (x, y, rx, ry) => ({ k: 'e', x, y, rx, ry });
+  const B = pts => ({ k: 'b', pts });
+  const L = (a, b, c, w) => ({ k: 'l', a, b, c, w });
+  const mx = -0.075, wx = 0.095;
+  const back = [], front = [];
+
+  // --- lui (derrière)
+  back.push(B([[mx - 0.112, -0.535], [mx - 0.122, -0.4], [mx - 0.12, -0.2], [mx - 0.118, -0.012], [mx - 0.012, -0.012],
+               [mx - 0.004, -0.31], [mx + 0.004, -0.31], [mx + 0.012, -0.012], [mx + 0.118, -0.012], [mx + 0.12, -0.2],
+               [mx + 0.122, -0.4], [mx + 0.112, -0.535]]));                                   // pantalon droit et large
+  back.push(E(mx - 0.066, -0.008, 0.05, 0.014), E(mx + 0.066, -0.008, 0.05, 0.014));         // baskets
+  back.push(B([[mx - 0.034, -0.866], [mx - 0.098, -0.848], [mx - 0.128, -0.812], [mx - 0.136, -0.74],
+               [mx - 0.124, -0.62], [mx - 0.126, -0.545], [mx - 0.1, -0.515], [mx + 0.1, -0.515], [mx + 0.126, -0.545],
+               [mx + 0.124, -0.62], [mx + 0.136, -0.74], [mx + 0.128, -0.812], [mx + 0.098, -0.848],
+               [mx + 0.034, -0.866]]));                                                         // pull
+  back.push(L([mx - 0.122, -0.8], [mx - 0.168, -0.66], [mx - 0.152, -0.505], 0.056));        // bras gauche, détendu
+  back.push(E(mx - 0.152, -0.49, 0.022, 0.03));
+  back.push(E(mx, -0.872, 0.032, 0.03));                                                     // cou
+  back.push(E(mx, -0.935, 0.052, 0.062));                                                    // tête
+  back.push(E(mx - 0.052, -0.928, 0.011, 0.019), E(mx + 0.052, -0.928, 0.011, 0.019));       // oreilles
+  for (let i = 0; i < 9; i++) {                                                              // cheveux courts bouclés
+    const a = -Math.PI * (0.08 + 0.84 * i / 8);
+    back.push(E(mx + Math.cos(a) * 0.05, -0.94 + Math.sin(a) * 0.06, 0.017, 0.016));
+  }
+
+  // --- elle (devant lui, un peu à droite)
+  const sw = wind * 0.016;
+  front.push(B([[wx - 0.072, -0.565], [wx - 0.1, -0.47], [wx - 0.118, -0.3], [wx - 0.134 + sw, -0.008],
+                [wx - 0.008 + sw * 0.5, -0.008], [wx, -0.2], [wx + 0.008 + sw * 0.5, -0.008], [wx + 0.134 + sw, -0.008],
+                [wx + 0.118, -0.3], [wx + 0.1, -0.47], [wx + 0.072, -0.565]]));                 // pantalon large et fluide
+  front.push(B([[wx - 0.036, -0.8], [wx - 0.084, -0.786], [wx - 0.104, -0.752], [wx - 0.104, -0.66],
+                [wx - 0.088, -0.585], [wx - 0.074, -0.552], [wx + 0.074, -0.552], [wx + 0.088, -0.585],
+                [wx + 0.104, -0.66], [wx + 0.104, -0.752], [wx + 0.084, -0.786], [wx + 0.036, -0.8]]));   // pull
+  front.push({ ...L([wx + 0.098, -0.765], [wx + 0.13, -0.66], [wx + 0.086, -0.6], 0.044), plain: true });        // bras droit, plié vers l'avant
+  front.push({ ...L([wx - 0.098, -0.765], [wx - 0.124, -0.67], [wx - 0.09, -0.61], 0.044), plain: true });       // bras gauche, sa main sur la sienne
+
+  // son bras à lui, autour de sa taille
+  front.push(L([mx + 0.12, -0.8], [mx + 0.19, -0.67], [wx + 0.03, -0.6], 0.054));
+  front.push({ ...E(wx + 0.07, -0.598, 0.026, 0.02), plain: true });                                             // sa main, sur sa hanche
+
+  // sa tête à elle, penchée vers son épaule, et ses longs cheveux ondulés
+  const hx = wx - 0.012, hy = -0.872, rot = -0.17, cr = Math.cos(rot), sr = Math.sin(rot);
+  const P = (x, y) => [hx + x * cr - y * sr, hy + x * sr + y * cr];
+  const hair = [P(0, -0.062)], N = 10;
+  for (let i = 0; i <= N; i++) {                                                             // côté droit, de haut en bas
+    const u = i / N, d = wind * 0.03 * u * u;
+    hair.push(P(0.05 + 0.024 * Math.sin(u * 2.8) + 0.008 * Math.sin(u * 11 + 1) + d, -0.052 + u * 0.205));
+  }
+  hair.push(P(0.04 + wind * 0.03, 0.18), P(0.016 + wind * 0.03, 0.163), P(-0.008 + wind * 0.03, 0.185),
+            P(-0.032 + wind * 0.03, 0.165), P(-0.056 + wind * 0.03, 0.178));                // pointes
+  for (let i = N; i >= 0; i--) {                                                             // côté gauche, de bas en haut
+    const u = i / N, d = wind * 0.03 * u * u;
+    hair.push(P(-0.05 - 0.03 * Math.sin(u * 2.8) - 0.008 * Math.sin(u * 11 + 2.5) + d, -0.052 + u * 0.205));
+  }
+  front.push(B(hair));
+  const flower = P(0.048, -0.03);                                                            // une petite fleur dans les cheveux
+  return { back, front, flower };
+}
+
+function shapePath(X, s) {
+  X.beginPath();
+  if (s.k === 'e') X.ellipse(s.x, s.y, s.rx, s.ry, 0, 0, TAU);
+  else if (s.k === 'l') { X.moveTo(s.a[0], s.a[1]); X.quadraticCurveTo(s.b[0], s.b[1], s.c[0], s.c[1]); }
+  else {
+    const p = s.pts, n = p.length, m = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    const st = m(p[n - 1], p[0]); X.moveTo(st[0], st[1]);
+    for (let i = 0; i < n; i++) { const q = m(p[i], p[(i + 1) % n]); X.quadraticCurveTo(p[i][0], p[i][1], q[0], q[1]); }
+    X.closePath();
+  }
+}
+const INK = '#06030a';
+function fillShape(X, s) {
+  shapePath(X, s);
+  if (s.k === 'l') { X.lineWidth = s.w; X.strokeStyle = INK; X.stroke(); } else { X.fillStyle = INK; X.fill(); }
+}
+function rimShape(X, s, lw, col) {   // liseré lumineux puis remplissage noir : sépare les formes qui se superposent
+  shapePath(X, s);
+  X.strokeStyle = col;
+  if (s.k === 'l') { X.lineWidth = s.w + lw; X.stroke(); X.lineWidth = s.w; X.strokeStyle = INK; X.stroke(); }
+  else { X.lineWidth = lw; X.stroke(); X.fillStyle = INK; X.fill(); }
+}
+
+let shapesNow = null;
+function drawCouple(t) {
+  shapesNow = coupleShapes(t);
+  const X = coupleX;
+  X.setTransform(dpr, 0, 0, dpr, 0, 0);
+  X.clearRect(0, 0, W, H);
+  X.translate(cpX, cpY); X.scale(cpH, cpH);
+  X.lineCap = 'round'; X.lineJoin = 'round';
+  for (const s of shapesNow.back) fillShape(X, s);
+  for (const s of shapesNow.front) fillShape(X, s);
+}
+
+// Détails par-dessus la silhouette : contours intérieurs éclairés, et la fleur
+function drawCoupleDetails(rimCol) {
+  const s = shapesNow; if (!s) return;
+  ctx.save();
+  ctx.translate(cpX, cpY); ctx.scale(cpH, cpH);
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  for (const f of s.front) f.plain ? fillShape(ctx, f) : rimShape(ctx, f, 0.007, rimCol);
+  ctx.fillStyle = '#ff7aa2';
+  for (let i = 0; i < 5; i++) { const a = i / 5 * TAU; ctx.beginPath(); ctx.ellipse(s.flower[0] + Math.cos(a) * 0.009, s.flower[1] + Math.sin(a) * 0.009, 0.007, 0.007, 0, 0, TAU); ctx.fill(); }
+  ctx.fillStyle = '#ffd27a'; ctx.beginPath(); ctx.ellipse(s.flower[0], s.flower[1], 0.005, 0.005, 0, 0, TAU); ctx.fill();
+  ctx.restore();
+}
+
+function popLove() {
+  loves.push({ t0: CLOCK, dx: rr(-1.2, 1.2) * cw, sparks: Array.from({ length: 6 }, (_, i) => { const a = i / 6 * TAU + rr(-0.3, 0.3); return [Math.cos(a) * 6, Math.sin(a) * 2.6, pick(['*', '+', '.'])]; }) });
+  try { navigator.vibrate && navigator.vibrate(15); } catch (_) {}
+}
+
+// ---------------------------------------------------------------- le spectacle
+let loopNo = -1, events = [], evIdx = 0;
+function planLoop(n) {
+  const ev = [], at = (t, f) => ev.push({ t, f });
+  at(1.2, () => launch(W * 0.5, H * 0.28, 'peony', C.rose, 1.1));
+  for (let t = 2.6; t < 19.5; t += rr(0.9, 1.7)) { at(t, () => launchRandom()); if (R() < 0.3) at(t + 0.2, () => launchRandom(0.8)); }
+  for (let i = 0; i < 11; i++) at(20.5 + i * 0.27, () => launch(W * (i % 2 ? rr(0.55, 0.82) : rr(0.18, 0.45)), H * rr(0.17, 0.4), pick(['peony', 'ring', 'crackle', 'double']), null, rr(0.6, 0.85)));
+  at(24.6, () => launch(W * 0.5, H * 0.24, 'willow', C.or, 1.2));
+  at(26.4, () => launch(W * 0.5, H * 0.3, 'heart', C.rose, 1.15));
+  at(29.4, () => launch(W * 0.5, H * 0.29, 'text', C.blanc, 1, n % 2 ? 'كا نبغيك' : '2027'));
+  at(37.6, () => launch(W * 0.3, H * 0.33, 'willow', C.or, 0.9));
+  at(39.8, () => launch(W * 0.72, H * 0.27, 'willow', C.lilas, 0.9));
+  return ev.sort((a, b) => a.t - b.t);
+}
+
+addEventListener('pointerdown', e => {
+  tapped = true;
+  // en bas (quai, Garonne) ou sur eux deux : un petit cœur ; dans le ciel : une fusée
+  const onCouple = Math.abs(e.clientX - cpX) < cpH * 0.4 && e.clientY > cpY - cpH * 1.1;
+  if (onCouple || e.clientY > (baseRow - 1) * ch) { popLove(); return; }
+  const type = R() < 0.22 ? 'heart' : pick(['peony', 'ring', 'double', 'crackle', 'willow']);
+  launch(e.clientX, e.clientY, type, type === 'heart' ? C.rose : null, rr(0.8, 1.05), null, true);
+});
+addEventListener('resize', resize);
+resize();
+
+function tick(clock, dt) {
+  const n = Math.floor(clock / LOOP), lt = clock % LOOP;
+  if (n !== loopNo) {
+    loopNo = n; events = planLoop(n); evIdx = 0;
+    if (lt > 0.5) while (evIdx < events.length && events[evIdx].t < lt) evIdx++; // démarrage en cours de spectacle (tests)
+  }
+  while (evIdx < events.length && events[evIdx].t <= lt) events[evIdx++].f();
+  CLOCK = clock;
+  if (LOVE_TEST && !loves.length && clock - START_AT < 0.1) popLove();   // test : ?love simule un toucher sur le couple
+  update(dt);
+  render(clock, dt);
+}
+
+// Tests : ?t=29&sim=2.5 calcule 2,5 s d'animation d'un coup (captures d'écran)
+const SIM = +(qs.get('sim') || 0);
+for (let i = 0; i < SIM * 60; i++) tick(START_AT + i / 60, 1 / 60);
+
+let t0 = null, last = 0;
+function frame(ms) {
+  const now = ms / 1000;
+  if (t0 === null) { t0 = now - START_AT - SIM; last = now; }
+  const dt = Math.min(0.05, now - last); last = now;
+  tick(now - t0, dt);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
