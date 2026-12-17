@@ -4,21 +4,11 @@
 const SURNOMS = ['habibati', '3omri'];   // un des deux est choisi au hasard à chaque ouverture
 const DEPUIS = '2026-06-02';             // vide = pas de compteur
 const MESSAGES = [
-  "Tu me fais sourire sans même essayer 🌸",
-  "Une petite fleur pour illuminer ta journée 🌷",
-  "Je pense à toi, comme chaque jour 💗",
-  "T'es la plus jolie des surprises 🌼",
-  "Aujourd'hui, je te souhaite plein de douceur ✨",
-  "Avec toi, même les journées simples sont belles 🌿",
-  "Tu es ma personne préférée, tout simplement 💞",
-  "Merci d'être toi. C'est déjà énorme 🌺",
-  "Ton rire, c'est mon son préféré 🎶",
-  "Où que tu sois aujourd'hui, je suis avec toi 💌",
-  "Tu mérites tout le bonheur du monde 🌎💗",
-  "Je suis fier de toi, chaque jour 🌟",
-  "Prends soin de toi, tu es précieuse 🫶",
-  "Je t'aime un peu plus qu'hier 💕",
-  "Si tu lis ça, fais-moi un bisou ce soir 😘",
+  "sbah lkhiiiir habibati",
+  "ntmena tkouni hlemti bya",
+  "raki f bali diiiima",
+  "ntmenalk nhar zwin w 3amer b sa3ada",
+  "redi l bal l rassk w ma tnssaych ntya aham haja f 7yati",
 ];
 // =====================================================
 
