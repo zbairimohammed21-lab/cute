@@ -62,4 +62,5 @@ jobs:
           VAPID_PUBLIC: ${{ secrets.VAPID_PUBLIC }}
           VAPID_PRIVATE: ${{ secrets.VAPID_PRIVATE }}
           PUSH_SUBSCRIPTION: ${{ secrets.PUSH_SUBSCRIPTION }}
-          MESSAGE: ${{ inputs.message || (steps.art.outputs.new == 'yes' && 'Une nouvelle surprise t''attend 💌' || '') }}
+          MESSAGE: ${{ inputs.message }}
+          NEW_ART: ${{ steps.art.outputs.new }}

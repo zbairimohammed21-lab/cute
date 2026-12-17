@@ -21,6 +21,7 @@ UI text and code comments are in French; the personal messages are in Moroccan d
 - `tools/art.mjs` → `new`, `queue`, `unqueue`, `list`, `preview`, `publish`, `is-new-today`. `tools/template.html` → starter for HTML pieces.
 - `.github/workflows/daily.yml` → 20:00 UTC: `publish` (moves pieces due by tomorrow into live, commits). 07:00 UTC: push notification (`push/send.mjs`).
   Push needs secrets `VAPID_PUBLIC`, `VAPID_PRIVATE`, `PUSH_SUBSCRIPTION`.
+  Message choice: manual input > `push/planned.json` (`{"YYYY-MM-DD": "..."}`, UTC date) > "nouvelle surprise" if a piece appears today > `push/messages.json` rotation.
 
 ## Testing
 `node tools/art.mjs preview` then `fleurs.html?preview=<id>` (any draft/pending/live piece, `&skip` jumps HTML pieces past their intro if they support it)
