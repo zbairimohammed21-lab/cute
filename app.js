@@ -33,7 +33,7 @@ if (DEPUIS) {
 }
 
 // Message du jour, puis un autre à chaque touche sur la carte
-let msgIndex = Math.floor((now0.getTime() - now0.getTimezoneOffset() * 60000) / 86400000) % MESSAGES.length;
+let msgIndex = 0; // on commence par le premier message, puis ils défilent dans l'ordre
 $('msg').textContent = MESSAGES[msgIndex];
 setTimeout(() => $('card').classList.add('show'), 50);
 

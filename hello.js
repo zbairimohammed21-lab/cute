@@ -29,8 +29,18 @@ if (DEPUIS) {
   if (d > 0) sub += `  ·  💞 ${d.toLocaleString('fr-FR')} jours avec toi`;
 }
 $('hd').textContent = sub;
-const dayIdx = Math.floor((now.getTime() - now.getTimezoneOffset() * 60000) / 86400000);
-$('hm').textContent = MESSAGES[dayIdx % MESSAGES.length];
+// Les messages défilent dans l'ordre de la liste, en commençant par le premier.
+// Un toucher sur le message passe au suivant (et revient au début après le dernier).
+let msgIndex = 0;
+$('hm').textContent = MESSAGES[msgIndex];
+$('hm').addEventListener('pointerdown', e => e.stopPropagation());
+$('hm').addEventListener('click', () => {
+  const m = $('hm');
+  msgIndex = (msgIndex + 1) % MESSAGES.length;
+  m.classList.add('fade');
+  setTimeout(() => { m.textContent = MESSAGES[msgIndex]; m.classList.remove('fade'); }, 350);
+  try { navigator.vibrate && navigator.vibrate(15); } catch (_) {}
+});
 
 // Le mot apparaît en fondu et reste affiché en permanence
 setTimeout(() => $('hello').classList.add('show'), 300);
