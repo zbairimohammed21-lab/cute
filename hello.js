@@ -32,8 +32,5 @@ $('hd').textContent = sub;
 const dayIdx = Math.floor((now.getTime() - now.getTimezoneOffset() * 60000) / 86400000);
 $('hm').textContent = MESSAGES[dayIdx % MESSAGES.length];
 
-// Le mot apparaît, reste quelques secondes, puis laisse place au visuel (double-tap pour le revoir)
-const hello = $('hello');
-const showHello = () => { hello.classList.add('show'); clearTimeout(showHello.t); showHello.t = setTimeout(() => hello.classList.remove('show'), 10000); };
-setTimeout(showHello, 300);
-addEventListener('dblclick', showHello);
+// Le mot apparaît en fondu et reste affiché en permanence
+setTimeout(() => $('hello').classList.add('show'), 300);
