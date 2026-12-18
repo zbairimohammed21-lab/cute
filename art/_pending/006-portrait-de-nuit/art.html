@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>portrait de nuit</title>
+<style>
+html,body{margin:0;height:100%;background:#000;overflow:hidden}
+canvas{display:block;width:100vw;height:100vh;touch-action:none;-webkit-touch-callout:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+(() => {
+// ===== À personnaliser =====
+const MOT = 'kanbghik a 3omri · ';                    // les lettres cachées dans son portrait
+const LEGENDE = "même la nuit, c'est toi qui brilles";
+const INDICE = 'touche… puis garde ton doigt posé';
+// ===========================
+// Tests : ?skip (portrait déjà formé), ?t=12 (horloge en secondes),
+//         ?touch=0.5,0.45 (doigt simulé), ?hold=0.5,0.4 (doigt gardé : la vraie photo)
+
+const qs = new URLSearchParams(location.search);
+const RAMP = [..." .'`^\",:;Il!i><~+_-?][}{1)(|\\/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$"];
+const LET = [...MOT];
+const MOON = [...'.:-=+*#%@'];
+const IW = 720, IH = 972, ASP = 0.6, S = 3, FALL = 0.9;
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const sc = document.createElement('canvas'), sx = sc.getContext('2d', { willReadFrequently: true });
+const wc = document.createElement('canvas'), wx = wc.getContext('2d');
+const img = new Image(), msk = new Image();
+const hash = n => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const ease = u => u * u * (3 - 2 * u);
+
+let T0 = qs.has('t') ? +qs.get('t') : qs.has('skip') ? 8 : 0;
+const start = performance.now();
+const clock = () => (performance.now() - start) / 1000 + T0;
+
+let W, H, dpr, cw, ch, fs, dW, dH, x0, y0, gx, gy, cols, rows, sW, sH, pix, mpx, m0, arr, fallD, rnd, stars, moon, font;
+const ptr = { x: -1e4, y: -1e4, on: false, down: false, ax: 0, ay: 0, still: 0 };
+let waves = [], win = 0, wcx = 0, wcy = 0, touched = false, lastT = 0;
+
+function layout() {
+  W = innerWidth; H = innerHeight; dpr = Math.min(2, devicePixelRatio || 1);
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  dW = Math.min(W, H * 0.8 * IW / IH); dH = dW * IH / IW;
+  x0 = (W - dW) / 2; y0 = H - dH;
+  cw = Math.max(2.7, dW / 140); ch = cw / ASP; fs = ch;
+  cols = Math.floor(dW / cw); rows = Math.floor(dH / ch);
+  gx = x0 + (dW - cols * cw) / 2; gy = H - rows * ch;
+  font = `${fs.toFixed(2)}px ui-monospace,Menlo,Consolas,"Roboto Mono","Droid Sans Mono",monospace`;
+  sW = cols * S; sH = rows * S; sc.width = sW; sc.height = sH;
+  sx.clearRect(0, 0, sW, sH); sx.drawImage(msk, 0, 0, sW, sH); mpx = sx.getImageData(0, 0, sW, sH).data;
+  sx.drawImage(img, 0, 0, sW, sH); pix = sx.getImageData(0, 0, sW, sH).data;
+  const n = cols * rows;
+  m0 = new Float32Array(n); arr = new Float32Array(n); fallD = new Float32Array(n); rnd = new Float32Array(n);
+  for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+    const i = y * cols + x, r = Math.random();
+    m0[i] = mpx[((y * S + 1) * sW + x * S + 1) * 4] / 255;
+    // les étoiles tombent du ciel : le bas se remplit d'abord, le visage en dernier
+    arr[i] = 1.4 + (1 - y / rows) * 2.2 + r * 1.1;
+    fallD[i] = (8 + Math.random() * 30) * ch;
+    rnd[i] = Math.random();
+  }
+  // étoiles (pas derrière elle)
+  stars = [];
+  const N = Math.round(W * H / 5200);
+  for (let k = 0; k < N; k++) {
+    const x = Math.random() * W, y = Math.random() * H * 0.92;
+    if (maskAt(x, y) > 0.05) continue;
+    stars.push({ x, y, c: '.·+*'[Math.random() < 0.6 ? 0 : Math.random() < 0.5 ? 1 : Math.random() < 0.6 ? 2 : 3], p: Math.random() * 7, s: 0.6 + Math.random() * 1.8, b: 0.35 + Math.random() * 0.65 });
+  }
+  const R = Math.min(W, H) * 0.085;
+  moon = { x: W - R * 2.2, y: Math.max(R * 1.6, Math.min(y0 * 0.25, H * 0.14)), r: R };
+}
+function maskAt(px, py) {
+  const u = (px - gx) / cw, v = (py - gy) / ch;
+  if (u < 0 || v < 0 || u >= cols || v >= rows) return 0;
+  return mpx[((v * S | 0) * sW + (u * S | 0)) * 4] / 255;
+}
+
+function drawSky(t) {
+  const fade = clamp(t / 1.6, 0, 1);
+  ctx.font = font; ctx.fillStyle = 'rgb(205,214,255)';
+  for (const s of stars) {
+    ctx.globalAlpha = fade * s.b * (0.3 + 0.7 * (0.5 + 0.5 * Math.sin(t * s.s + s.p)));
+    ctx.fillText(s.c, s.x, s.y);
+  }
+  // croissant de lune en caractères
+  const m = moon, mf = clamp((t - 0.3) / 2, 0, 1);
+  const g = ctx.createRadialGradient(m.x, m.y, m.r * 0.3, m.x, m.y, m.r * 3);
+  g.addColorStop(0, 'rgba(255,230,180,.10)'); g.addColorStop(1, 'rgba(255,230,180,0)');
+  ctx.globalAlpha = mf; ctx.fillStyle = g; ctx.fillRect(m.x - m.r * 3, m.y - m.r * 3, m.r * 6, m.r * 6);
+  ctx.fillStyle = 'rgb(255,236,196)';
+  for (let y = m.y - m.r; y < m.y + m.r; y += ch) for (let x = m.x - m.r; x < m.x + m.r; x += cw) {
+    const cx = x + cw / 2, cy = y + ch / 2;
+    const d1 = Math.hypot(cx - m.x, cy - m.y) / m.r;
+    const d2 = Math.hypot(cx - m.x - m.r * 0.48, cy - m.y + m.r * 0.18) / (m.r * 0.9);
+    if (d1 > 1 || d2 < 1) continue;
+    const b = clamp(0.45 + (d2 - 1) * 1.6, 0, 1) * (1 - Math.pow(d1, 6) * 0.5);
+    ctx.globalAlpha = mf * (0.35 + 0.65 * b);
+    ctx.fillText(MOON[Math.round(b * (MOON.length - 1))], x, y);
+  }
+  // étoile filante
+  if (t > 9) {
+    const P = 13, k = Math.floor((t - 9) / P), q = (t - 9) % P;
+    if (q < 1.2) {
+      const hx = W * (0.35 + 0.6 * hash(k)), hy = H * 0.04 + hash(k + 0.5) * Math.max(40, y0 * 0.5);
+      const sp = Math.max(W, H) * 0.55, dx = -0.9, dy = 0.42;
+      const px = hx + dx * sp * q, py = hy + dy * sp * q, life = Math.sin(Math.PI * q / 1.2);
+      const tail = '*+=--~~·····';
+      for (let j = 0; j < tail.length; j++) {
+        const ex = px - dx * j * cw * 1.3, ey = py - dy * j * cw * 1.3;
+        if (maskAt(ex, ey) > 0.1) continue;
+        ctx.globalAlpha = life * (1 - j / tail.length);
+        ctx.fillText(tail[j], ex, ey);
+      }
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawPortrait(t) {
+  ctx.font = font; ctx.textBaseline = 'top';
+  const n = RAMP.length - 1, nl = LET.length;
+  const R = dW * 0.17, amp = cw * 2.4;
+  waves = waves.filter(w => t - w.t < 1.7);
+  const wr = ease(clamp(win, 0, 1)) * dW * 0.36;
+  const sweepP = t > 11 ? (t - 11) % 28 : -1;
+  let style = '';
+  for (let y = 0; y < rows; y++) {
+    const cy = gy + y * ch + ch / 2;
+    for (let x = 0; x < cols; x++) {
+      const i = y * cols + x;
+      const a = arr[i];
+      if (t < a - FALL) continue;
+      const cx = gx + x * cw + cw / 2;
+      let ox = 0, oy = 0, glow = 0, love = 0;
+      if (ptr.on) {
+        const dx = cx - ptr.x, dy = cy - ptr.y, d = Math.hypot(dx, dy);
+        if (d < R) { const k = 1 - d / R, s = k * k * amp / (d + 0.01); ox -= dx * s; oy -= dy * s; glow += k * 0.35; if (d < R * 0.72) love = 1; }
+      }
+      for (const w of waves) {
+        const age = t - w.t, dx = cx - w.x, dy = cy - w.y, d = Math.hypot(dx, dy);
+        const band = Math.abs(d - age / 1.7 * Math.max(W, H) * 1.1);
+        if (band < cw * 5) { const k = (1 - band / (cw * 5)) * (1 - age / 1.7), s = k * amp * 0.8 / (d + 0.01); ox += dx * s; oy += dy * s; glow += k * 0.6; if (k > 0.18) love = 1; }
+      }
+      if (wr > 2) {
+        const d = Math.hypot(cx - wcx, cy - wcy);
+        if (d < wr * 0.6) continue;                       // sous la fenêtre : la vraie photo
+        if (d < wr + cw * 2.2) { love = 1; glow += 0.5; }
+      }
+      // échantillon (en sous-pixels de la grille)
+      const px = clamp(((x + 0.5) * cw + ox) / cw * S | 0, 0, sW - 1);
+      const py = clamp(((y + 0.5) * ch + oy) / ch * S | 0, 0, sH - 1);
+      const j = (py * sW + px) * 4, al = mpx[j] / 255;
+      if (al < 0.08 && m0[i] < 0.08) continue;
+      const r = pix[j], g = pix[j + 1], b = pix[j + 2];
+      let L = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+      L = (0.1 + 0.9 * Math.pow(clamp((L - 0.03) / 0.85, 0, 1), 0.72)) * Math.max(al, 0.08) + glow;
+      let yoff = 0, c, col, alpha;
+      if (t < a) {                                       // en chute
+        const u = (t - (a - FALL)) / FALL;
+        yoff = -fallD[i] * (1 - u) * (1 - u);
+        c = RAMP[1 + (Math.random() * n | 0)]; col = 'rgb(220,226,255)'; alpha = 0.25 + 0.6 * u;
+      } else {
+        // la vague de mots qui traverse son portrait de temps en temps
+        let text = 0;
+        if (sweepP >= 0) {
+          const e1 = 3.4 * (y / rows) + rnd[i] * 0.5, e2 = 11 + 3.4 * (y / rows) + rnd[i] * 0.5;
+          if (sweepP > e1 && sweepP < e2) text = (sweepP - e1 < 0.22 || e2 - sweepP < 0.22) ? 2 : 1;
+        }
+        if (love) {
+          c = LET[i % nl]; col = 'rgb(255,168,196)'; alpha = Math.max(0.7, Math.min(1, L));
+        } else if (text === 1) {
+          c = LET[i % nl]; col = 'rgb(255,214,168)'; alpha = 0.12 + 0.88 * Math.min(1, L);
+        } else {
+          let v = Math.min(1, L) * n + (Math.random() - 0.5) * 0.25 * 1.6;
+          c = RAMP[clamp(Math.round(v), 1, n)];
+          if (text === 2 || (t < a + 0.35 && Math.random() < 0.6)) c = RAMP[1 + (Math.random() * n | 0)];
+          const rose = r > 130 && r > g * 1.85 && r > b * 1.7 && g - b < 26;
+          col = rose ? 'rgb(255,120,138)' : 'rgb(240,236,228)';
+          alpha = 0.1 + 0.9 * Math.pow(Math.min(1, L), 1.1);
+        }
+      }
+      if (c === ' ') continue;
+      if (col !== style) { ctx.fillStyle = col; style = col; }
+      ctx.globalAlpha = alpha;
+      ctx.fillText(c, gx + x * cw, gy + y * ch + yoff);
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
+// garder le doigt posé : une fenêtre s'ouvre sur la vraie photo
+function drawWindow() {
+  const r = ease(clamp(win, 0, 1)) * dW * 0.36;
+  if (r < 2) return;
+  const s = Math.ceil(2 * r * dpr);
+  if (wc.width !== s) { wc.width = s; wc.height = s; }
+  wx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  wx.globalCompositeOperation = 'source-over';
+  wx.clearRect(0, 0, 2 * r, 2 * r);
+  wx.drawImage(img, x0 - (wcx - r), y0 - (wcy - r), dW, dH);
+  wx.globalCompositeOperation = 'destination-in';
+  const g = wx.createRadialGradient(r, r, 0, r, r, r);
+  g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(0.62, 'rgba(0,0,0,1)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+  wx.fillStyle = g; wx.fillRect(0, 0, 2 * r, 2 * r);
+  ctx.drawImage(wc, wcx - r, wcy - r, 2 * r, 2 * r);
+}
+
+function drawText(t) {
+  const big = clamp(W * 0.052, 15, 26);
+  const ty = y0 > 150 ? clamp(y0 * 0.56, moon.y + moon.r + big * 1.4, y0 - big * 1.2) : Math.max(30, moon.y + moon.r + big);
+  const shown = Math.floor(clamp((t - 5.4) / 0.065, 0, LEGENDE.length));
+  if (shown > 0) {
+    ctx.save();
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = `italic ${big}px Georgia,"Times New Roman",serif`;
+    ctx.shadowColor = 'rgba(255,170,200,.55)'; ctx.shadowBlur = 14;
+    ctx.fillStyle = 'rgba(255,238,220,.92)';
+    const full = ctx.measureText(LEGENDE).width, part = LEGENDE.slice(0, shown);
+    ctx.textAlign = 'left';
+    ctx.fillText(part, W / 2 - full / 2, ty);
+    // l'indice, qui s'efface dès qu'elle touche
+    const hint = clamp((t - 8.2) / 1.2, 0, 1) * (touched ? 0 : 1);
+    if (hint > 0) {
+      ctx.textAlign = 'center'; ctx.shadowBlur = 0;
+      ctx.font = `${Math.round(big * 0.55)}px ui-monospace,Menlo,Consolas,monospace`;
+      ctx.fillStyle = `rgba(220,226,255,${(0.35 + 0.25 * Math.sin(t * 2)) * hint})`;
+      ctx.fillText(INDICE, W / 2, ty + big * 1.5);
+    }
+    ctx.restore();
+  }
+}
+
+function frame() {
+  requestAnimationFrame(frame);
+  const t = clock();
+  const dt = clamp(t - lastT, 0, 0.1); lastT = t;
+  if (ptr.down && performance.now() - ptr.still > 520) win += dt / 1.1; else win -= dt / 0.55;
+  if (hold) win = 1;
+  win = clamp(win, 0, 1);
+  wcx += (ptr.x - wcx) * (win < 0.05 ? 1 : 0.3); wcy += (ptr.y - wcy) * (win < 0.05 ? 1 : 0.3);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.globalAlpha = 1; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+  ctx.textBaseline = 'top'; ctx.textAlign = 'left';
+  drawSky(t);
+  drawPortrait(t);
+  drawWindow();
+  drawText(t);
+}
+
+// ===== toucher =====
+const at = e => ({ x: e.clientX, y: e.clientY });
+cv.addEventListener('pointerdown', e => {
+  try { cv.setPointerCapture(e.pointerId); } catch (_) {}
+  const q = at(e); touched = true;
+  Object.assign(ptr, q, { on: true, down: true, ax: q.x, ay: q.y, still: performance.now() });
+  waves.push({ x: q.x, y: q.y, t: clock() }); if (waves.length > 6) waves.shift();
+});
+cv.addEventListener('pointermove', e => {
+  const q = at(e);
+  if (!ptr.down && e.pointerType !== 'mouse') return;
+  Object.assign(ptr, q, { on: true });
+  if (ptr.down && win < 0.3 && Math.hypot(q.x - ptr.ax, q.y - ptr.ay) > 14) { ptr.ax = q.x; ptr.ay = q.y; ptr.still = performance.now(); }
+});
+const up = e => { ptr.down = false; ptr.on = e.pointerType === 'mouse'; };
+cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+cv.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') ptr.on = false; });
+addEventListener('contextmenu', e => e.preventDefault());
+
+// ===== tests =====
+let hold = false;
+function simulate() {
+  const f = k => qs.get(k).split(',').map(Number);
+  if (qs.has('touch')) { const [a, b] = f('touch'); Object.assign(ptr, { x: a * W, y: b * H, on: true }); touched = true; }
+  if (qs.has('hold')) { const [a, b] = f('hold'); Object.assign(ptr, { x: a * W, y: b * H, on: false }); wcx = ptr.x; wcy = ptr.y; hold = true; touched = true; }
+}
+
+addEventListener('resize', () => { clearTimeout(layout.r); layout.r = setTimeout(() => { layout(); simulate(); }, 150); });
+let ld = 0;
+const go = () => { if (++ld < 2) return; layout(); simulate(); lastT = clock(); requestAnimationFrame(frame); };
+img.onload = go; msk.onload = go;
+img.src = 'photo.jpg'; msk.src = 'mask.png';
+})();
+</script>
+</body>
+</html>
