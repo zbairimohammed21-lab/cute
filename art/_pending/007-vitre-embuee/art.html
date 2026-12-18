@@ -12,15 +12,35 @@ canvas{display:block;width:100vw;height:100vh;touch-action:none;-webkit-touch-ca
 </head>
 <body>
 <canvas id="c"></canvas>
+<script src="../../../moment.js"></script>
 <script>
 (() => {
 // ===== À personnaliser =====
 const DANS_LE_COEUR = 'kanbghik';
 const EN_DESSOUS = 'a 3omri';
 const LEGENDE = ['ka nfeker fik dima', 'w ka nsstena nhar li nkouno fih jmi3', 'bi farigh sabr'];
+const ANNIV = '3id milad sa3id a 3omri';   // ligne en plus le jour de son anniversaire
 const INDICES = ['écris sur la buée avec ton doigt', 'tape deux fois pour souffler sur la vitre'];
 // ===========================
 // Tests : ?skip (message déjà écrit), ?t=6 (horloge en secondes), ?wipe (essuie une bande), ?breath
+// Le moment (moment.js) : ?phase=aube|jour|crepuscule|nuit  ?sky=clair|nuages|brouillard|pluie|neige|orage  ?day=Anniversaire
+// Derrière la vitre : le vrai ciel chez elle (aube, jour, crépuscule, nuit avec la lune), la vraie météo
+// (neige, pluie, orage, brouillard, étoiles), et une guirlande le jour de son anniversaire.
+// Sans réseau : l'aube d'origine.
+
+// ---- ciel selon le moment ----
+const NIGHT0 = [[5, 6, 15], [14, 17, 36], [43, 26, 32]];
+const LOOK = {
+  aube: { from: NIGHT0, to: [[24, 30, 66], [70, 52, 90], [190, 104, 80]], glow: [255, 190, 120], glowA: 0.55, glowAt: [0.5, 1.05, 0.7], lights: 1 },
+  nuit: { from: NIGHT0, to: [[10, 14, 38], [22, 28, 60], [52, 38, 62]], glow: [190, 205, 255], glowA: 0.22, glowAt: [0.78, 0.13, 0.45], lights: 1.15, moon: true },
+  jour: { from: [[44, 60, 94], [66, 78, 106], [90, 84, 98]], to: [[58, 96, 156], [88, 116, 160], [134, 124, 140]], glow: [255, 248, 230], glowA: 0.25, glowAt: [0.3, -0.05, 0.8], lights: 0.45 },
+  crepuscule: { from: [[22, 20, 48], [70, 40, 70], [120, 62, 60]], to: [[44, 42, 96], [156, 84, 112], [246, 140, 84]], glow: [255, 150, 90], glowA: 0.6, glowAt: [0.5, 1.02, 0.75], lights: 1 },
+};
+let M = { phase: 'aube', sky: null, is: () => false };
+const look = () => LOOK[M.phase] || LOOK.aube;
+const rainy = () => M.sky === 'pluie' || M.sky === 'orage';
+const anniv = () => M.is('anniv');
+let U = 1, stars = [], flakes = [], streaks = [], flash = 0, nextFlash = 7;
 
 const qs = new URLSearchParams(location.search);
 const cv = document.getElementById('c'), ctx = cv.getContext('2d');
@@ -49,14 +69,7 @@ function layout() {
   fa.fillStyle = '#000'; fa.fillRect(0, 0, fw, fh);
   msg.clearRect(0, 0, fw, fh);
   hp = p1 = p2 = 0;
-  // lumières de la ville, floues derrière la vitre
-  const u = W / 412;
-  const cols = [[255, 190, 110], [255, 150, 90], [255, 120, 170], [255, 214, 150], [130, 165, 255], [255, 236, 200]];
-  lights = [];
-  for (let i = 0; i < 48; i++) {
-    const y = H * (0.12 + 0.88 * Math.pow(Math.random(), 0.7));
-    lights.push({ x: Math.random() * W, y, r: (10 + Math.pow(Math.random(), 2) * 58) * u, c: cols[Math.random() * cols.length | 0], p: Math.random() * 7, s: 0.3 + Math.random() * 0.9 });
-  }
+  decor();
   // micro-gouttelettes de la buée
   bead.clearRect(0, 0, W, H);
   for (let i = 0, n = W * H / 230; i < n; i++) {
@@ -64,9 +77,6 @@ function layout() {
     bead.fillStyle = Math.random() < 0.8 ? `rgba(255,255,255,${0.08 + Math.random() * 0.2})` : `rgba(0,0,10,${0.1 + Math.random() * 0.15})`;
     bead.beginPath(); bead.arc(Math.random() * W, Math.random() * H, r, 0, 7); bead.fill();
   }
-  // gouttes de pluie posées sur la vitre
-  drops = [];
-  for (let i = 0; i < Math.round(W * H / 9000); i++) drops.push({ x: Math.random() * W, y: Math.random() * H, r: (2.2 + Math.pow(Math.random(), 2) * 4.5) * Math.max(1, u) });
   // le cœur, tracé au doigt
   s = Math.min(W * 0.0195, H * 0.012); cy = H * 0.3;
   heart = [];
@@ -76,6 +86,32 @@ function layout() {
   }
   // les mots, en écriture de doigt
   prepText();
+}
+// ce qu'il y a derrière la vitre (refait quand le moment est connu)
+function decor() {
+  const u = U = W / 412;
+  // lumières de la ville, floues derrière la vitre (plus roses et dorées le jour de son anniversaire)
+  const cols = anniv()
+    ? [[255, 120, 170], [255, 190, 110], [255, 214, 150], [255, 150, 200], [200, 140, 255], [255, 236, 200]]
+    : [[255, 190, 110], [255, 150, 90], [255, 120, 170], [255, 214, 150], [130, 165, 255], [255, 236, 200]];
+  const big = M.sky === 'brouillard' ? 1.3 : 1;
+  lights = [];
+  for (let i = 0; i < 48; i++) {
+    const y = H * (0.12 + 0.88 * Math.pow(Math.random(), 0.7));
+    lights.push({ x: Math.random() * W, y, r: (10 + Math.pow(Math.random(), 2) * 58) * u * big, c: cols[Math.random() * cols.length | 0], p: Math.random() * 7, s: 0.3 + Math.random() * 0.9 });
+  }
+  // gouttes de pluie posées sur la vitre (bien plus quand il pleut)
+  drops = [];
+  for (let i = 0; i < Math.round(W * H / 9000 * (rainy() ? 1.9 : 1)); i++) drops.push({ x: Math.random() * W, y: Math.random() * H, r: (2.2 + Math.pow(Math.random(), 2) * 4.5) * Math.max(1, u) });
+  // étoiles, nuit claire
+  stars = [];
+  if (M.phase === 'nuit' && M.sky === 'clair') for (let i = 0; i < 70; i++) stars.push({ x: Math.random() * W, y: H * 0.45 * Math.pow(Math.random(), 1.4), r: 0.8 + Math.random() * 1.6, a: 0.35 + Math.random() * 0.55, s: 1 + Math.random() * 3, p: Math.random() * 7 });
+  // flocons dehors
+  flakes = [];
+  if (M.sky === 'neige') for (let i = 0; i < 150; i++) flakes.push({ x: Math.random() * W, y: Math.random() * H, v: (14 + Math.random() * 30) * u, r: (0.8 + Math.pow(Math.random(), 2) * 2.6) * Math.max(1, u), w: 0.3 + Math.random(), p: Math.random() * 7, a: 6 + Math.random() * 14, o: 0.5 + Math.random() * 0.45 });
+  // pluie dehors
+  streaks = [];
+  if (rainy()) for (let i = 0; i < 110; i++) streaks.push({ x: Math.random() * W * 1.1, y: Math.random() * H, v: (520 + Math.random() * 300) * u, l: (14 + Math.random() * 18) * u });
 }
 function prepText() {
   const font = px => `700 ${px}px "Caveat","Segoe Script","Dancing Script",cursive`;
@@ -94,24 +130,89 @@ function prepText() {
 }
 
 function drawScene(c, sc, t) {
-  // la nuit s'éclaircit doucement : l'aube après la nuit la plus longue
+  // le ciel s'éclaircit doucement vers celui du moment (l'aube d'origine par défaut)
+  const Lk = look();
   const d = ease(clamp((t - 3) / 40, 0, 1)), mixc = (a, b) => `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * d)).join(',')})`;
   const g = c.createLinearGradient(0, 0, 0, H * sc);
-  g.addColorStop(0, mixc([5, 6, 15], [24, 30, 66])); g.addColorStop(0.55, mixc([14, 17, 36], [70, 52, 90])); g.addColorStop(1, mixc([43, 26, 32], [190, 104, 80]));
+  g.addColorStop(0, mixc(Lk.from[0], Lk.to[0])); g.addColorStop(0.55, mixc(Lk.from[1], Lk.to[1])); g.addColorStop(1, mixc(Lk.from[2], Lk.to[2]));
   c.fillStyle = g; c.fillRect(0, 0, W * sc, H * sc);
   if (d > 0) {
-    const sg = c.createRadialGradient(W * 0.5 * sc, H * 1.05 * sc, 0, W * 0.5 * sc, H * 1.05 * sc, H * 0.7 * sc);
-    sg.addColorStop(0, `rgba(255,190,120,${0.55 * d})`); sg.addColorStop(1, 'rgba(255,190,120,0)');
+    const [gx, gy, gr] = Lk.glowAt, [R, G, Bc] = Lk.glow;
+    const sg = c.createRadialGradient(W * gx * sc, H * gy * sc, 0, W * gx * sc, H * gy * sc, H * gr * sc);
+    sg.addColorStop(0, `rgba(${R},${G},${Bc},${Lk.glowA * d})`); sg.addColorStop(1, `rgba(${R},${G},${Bc},0)`);
     c.fillStyle = sg; c.fillRect(0, 0, W * sc, H * sc);
+  }
+  if (Lk.moon && M.sky !== 'brouillard' && !rainy()) {   // la lune
+    const mx = W * 0.78 * sc, my = H * 0.13 * sc, mr = 13 * U * sc;
+    c.fillStyle = `rgba(246,242,228,${0.5 + 0.45 * d})`; c.beginPath(); c.arc(mx, my, mr, 0, 7); c.fill();
+  }
+  for (const st of stars) {
+    c.fillStyle = `rgba(255,252,236,${st.a * (0.6 + 0.4 * Math.sin(t * st.s + st.p))})`;
+    c.fillRect(st.x * sc, st.y * sc, st.r * sc, st.r * sc);
   }
   for (const L of lights) {
     const x = (L.x + Math.sin(t * 0.07 + L.p) * 6) * sc, y = L.y * sc, r = L.r * sc;
-    const a = 0.3 + 0.2 * Math.sin(t * L.s + L.p);
+    const a = (0.3 + 0.2 * Math.sin(t * L.s + L.p)) * Lk.lights;
     const gr = c.createRadialGradient(x, y, 0, x, y, r);
     const [R, G, Bc] = L.c;
     gr.addColorStop(0, `rgba(${R},${G},${Bc},${a})`); gr.addColorStop(0.72, `rgba(${R},${G},${Bc},${a * 0.75})`); gr.addColorStop(1, `rgba(${R},${G},${Bc},0)`);
     c.fillStyle = gr; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill();
   }
+  // guirlande, le jour de son anniversaire
+  if (anniv()) {
+    const n = 15, cols = ['255,120,170', '255,200,110', '200,150,255', '255,236,200'];
+    for (let i = 0; i < n; i++) {
+      const k = i / (n - 1), x = W * (0.04 + 0.92 * k) * sc, y = H * (0.06 + 0.06 * Math.sin(Math.PI * k)) * sc, r = 5 * U * sc;
+      const a = 0.55 + 0.45 * Math.sin(t * 2.6 + i * 1.7);
+      const gr = c.createRadialGradient(x, y, 0, x, y, r * 3);
+      gr.addColorStop(0, `rgba(${cols[i % 4]},${a})`); gr.addColorStop(0.35, `rgba(${cols[i % 4]},${a * 0.6})`); gr.addColorStop(1, `rgba(${cols[i % 4]},0)`);
+      c.fillStyle = gr; c.beginPath(); c.arc(x, y, r * 3, 0, 7); c.fill();
+    }
+  }
+  // neige
+  for (const f of flakes) {
+    const y = (f.y + t * f.v) % (H + 20) - 10, x = f.x + Math.sin(t * f.w + f.p) * f.a;
+    c.fillStyle = `rgba(255,255,255,${f.o})`; c.beginPath(); c.arc(x * sc, y * sc, Math.max(0.6, f.r * sc), 0, 7); c.fill();
+  }
+  // pluie
+  if (streaks.length) {
+    c.strokeStyle = 'rgba(205,215,240,.22)'; c.lineWidth = Math.max(0.5, 1.1 * sc); c.beginPath();
+    for (const s2 of streaks) {
+      const y = (s2.y + t * s2.v) % (H + 60) - 30, x = s2.x - y * 0.1;
+      c.moveTo(x * sc, y * sc); c.lineTo((x - s2.l * 0.1) * sc, (y + s2.l) * sc);
+    }
+    c.stroke();
+  }
+  // éclair
+  if (flash > 0) { c.fillStyle = `rgba(225,232,255,${flash * 0.5})`; c.fillRect(0, 0, W * sc, H * sc); }
+}
+
+// ce qu'on devine à travers la buée (net seulement là où elle est essuyée)
+function throughFog(t) {
+  const soft = (x, y, r, rgb, a) => {
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, `rgba(${rgb},${a})`); g.addColorStop(1, `rgba(${rgb},0)`);
+    ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  };
+  const d = ease(clamp((t - 3) / 40, 0, 1));
+  if (look().moon && M.sky !== 'brouillard' && !rainy()) soft(W * 0.78, H * 0.13, 70 * U, '235,238,255', 0.12 + 0.3 * d);
+  if (anniv()) {
+    const n = 15, cols = ['255,120,170', '255,200,110', '200,150,255', '255,236,200'];
+    for (let i = 0; i < n; i++) {
+      const k = i / (n - 1);
+      soft(W * (0.04 + 0.92 * k), H * (0.06 + 0.06 * Math.sin(Math.PI * k)), 16 * U, cols[i % 4], 0.3 * (0.55 + 0.45 * Math.sin(t * 2.6 + i * 1.7)));
+    }
+  }
+  for (let i = 0; i < flakes.length; i += 2) {
+    const f = flakes[i], y = (f.y + t * f.v) % (H + 20) - 10, x = f.x + Math.sin(t * f.w + f.p) * f.a;
+    soft(x, y, f.r * 2.6, '255,255,255', f.o * 0.32);
+  }
+  if (streaks.length) {
+    ctx.strokeStyle = 'rgba(225,232,250,.07)'; ctx.lineWidth = 1.2; ctx.beginPath();
+    for (const s2 of streaks) { const y = (s2.y + t * s2.v) % (H + 60) - 30, x = s2.x - y * 0.1; ctx.moveTo(x, y); ctx.lineTo(x - s2.l * 0.1, y + s2.l); }
+    ctx.stroke();
+  }
+  if (flash > 0) { ctx.fillStyle = `rgba(230,236,255,${flash * 0.22})`; ctx.fillRect(0, 0, W, H); }
 }
 
 function clearLine(pts, w, ghost) {   // le doigt enlève la buée
@@ -169,7 +270,11 @@ function frame() {
     fa.fillStyle = g; fa.fillRect(0, 0, faC.width, faC.height);
   }
   // gouttes qui glissent et laissent une trace claire
-  if (Math.random() < dt / 3.2) slides.push({ x: Math.random() * W, y: Math.random() * H * 0.5, r: 2.6 + Math.random() * 2.6, v: 0, stuck: 0, ph: Math.random() * 6 });
+  if (M.sky === 'orage') {   // éclairs : un double flash toutes les 6 à 15 s
+    if (t > nextFlash) { flash = 1; nextFlash = t + 6 + Math.random() * 9; setTimeout(() => flash = 0.8, 160); }
+    flash = Math.max(0, flash - dt * 3.5);
+  }
+  if (Math.random() < dt / (rainy() ? 1.1 : 3.2)) slides.push({ x: Math.random() * W, y: Math.random() * H * 0.5, r: 2.6 + Math.random() * 2.6, v: 0, stuck: 0, ph: Math.random() * 6 });
   for (const d of slides) {
     const px = d.x, py = d.y;
     if (d.stuck > 0) d.stuck -= dt;
@@ -189,7 +294,8 @@ function frame() {
   fog.globalCompositeOperation = 'source-over'; fog.clearRect(0, 0, W, H);
   mid.drawImage(bluC, 0, 0, midC.width, midC.height);
   fog.drawImage(midC, 0, 0, W, H);
-  fog.fillStyle = 'rgba(206,212,232,.4)'; fog.fillRect(0, 0, W, H);
+  // voile de la buée : plus sombre la nuit, plus épais dans le brouillard
+  fog.fillStyle = M.sky === 'brouillard' ? 'rgba(206,212,232,.55)' : M.phase === 'nuit' ? 'rgba(130,140,176,.32)' : M.phase === 'jour' ? 'rgba(214,220,236,.36)' : 'rgba(206,212,232,.4)'; fog.fillRect(0, 0, W, H);
   fog.drawImage(beadC, 0, 0, W, H);
   fog.globalCompositeOperation = 'destination-in'; fog.drawImage(tmpC, 0, 0, W, H);
   fog.globalCompositeOperation = 'source-over';
@@ -197,6 +303,7 @@ function frame() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   drawScene(ctx, 1, t);
   ctx.imageSmoothingQuality = 'high'; ctx.drawImage(fogC, 0, 0, W, H);
+  throughFog(t);
   // gouttes
   const drop = (x, y, r) => {
     const g = ctx.createRadialGradient(x - r * 0.2, y - r * 0.2, 0, x, y, r);
@@ -222,19 +329,20 @@ function frame() {
 function text(t) {
   const a = clamp((t - 11) / 2, 0, 1);
   if (a <= 0) return;
-  const big = clamp(W * 0.05, 15, 24), y = H * 0.8;
+  const big = clamp(W * 0.05, 15, 24), A = anniv(), lines = A ? [ANNIV, ...LEGENDE] : LEGENDE, y = H * 0.8 - (A ? big * 1.45 : 0);
   ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.shadowColor = 'rgba(0,0,0,.8)'; ctx.shadowBlur = 10;
   let ly = y;
-  LEGENDE.forEach((l, i) => {   // chaque ligne apparaît à son tour, réduite si elle dépasse
-    let px = i ? big * 0.82 : big;
+  lines.forEach((l, i) => {   // chaque ligne apparaît à son tour, réduite si elle dépasse
+    const j = A ? i - 1 : i;   // la ligne d'anniversaire passe devant, avec le style de la première
+    let px = j > 0 ? big * 0.82 : big;
     ctx.font = `italic ${px}px Georgia,"Times New Roman",serif`;
     const mw = ctx.measureText(l).width; if (mw > W * 0.9) { px *= W * 0.9 / mw; ctx.font = `italic ${px}px Georgia,"Times New Roman",serif`; }
     const k = clamp((t - 11 - i * 1.5) / 2, 0, 1);
-    ctx.fillStyle = i ? `rgba(255,214,170,${0.9 * k})` : `rgba(255,236,214,${0.95 * k})`;
-    ctx.fillText(l, W / 2, ly); ly += big * (i ? 1.25 : 1.45);
+    ctx.fillStyle = j < 0 ? `rgba(255,176,204,${0.95 * k})` : j ? `rgba(255,214,170,${0.9 * k})` : `rgba(255,236,214,${0.95 * k})`;
+    ctx.fillText(l, W / 2, ly); ly += big * (j > 0 ? 1.25 : 1.45);
   });
-  const h = clamp((t - 11 - LEGENDE.length * 1.5 - 1) / 1.5, 0, 1);
+  const h = clamp((t - 11 - lines.length * 1.5 - 1) / 1.5, 0, 1);
   const hint = !touched ? INDICES[0] : !breathed && t - touchedAt > 4 ? INDICES[1] : '';
   if (h > 0 && hint) {
     ctx.shadowBlur = 6;
@@ -270,6 +378,8 @@ addEventListener('contextmenu', e => e.preventDefault());
 
 addEventListener('resize', () => { clearTimeout(layout.r); layout.r = setTimeout(layout, 150); });
 layout();
+// le moment chez elle (moins de 2,5 s) : on redessine ce qu'il y a derrière la vitre, sans toucher au message
+window.Moment?.get().then(m => { M = m; decor(); }).catch(() => {});
 if (document.fonts) Promise.race([document.fonts.load('700 40px Caveat'), new Promise(r => setTimeout(r, 2500))]).then(prepText).catch(() => {});
 if (qs.has('wipe')) { clearLine([[W * 0.15, H * 0.62], [W * 0.5, H * 0.68], [W * 0.85, H * 0.6]], 30); touched = true; }
 if (qs.has('breath')) { breaths.push({ x: W / 2, y: H / 2, t: clock() - 0.6 }); }
