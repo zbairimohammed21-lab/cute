@@ -15,6 +15,7 @@ const BRANCH = 'main';
 const SITE = `https://${OWNER}.github.io/${REPO}/`;
 const VAPID_PUBLIC = 'BMogyW3yP33RbNsvf-Ai08ahhK4E4J81bYpra3npVq27mPJFrc43Z0HNQLDwrXmn69tIEssQrdXVHJwhf7FoOB0';
 const NEW_ART_MSG = 'Une nouvelle surprise t\'attend 💌'; // même texte que push/send.mjs
+const APP_VERSION = '2026-12-18.3'; // affichée en bas des Réglages : permet de voir si l'app est à jour
 const FOLDER = { draft: '_drafts', pending: '_pending', live: 'live' };
 const FILES = {
   planned: ['push/planned.json', {}], messages: ['push/messages.json', []], sent: ['push/sent.json', {}],
@@ -436,7 +437,7 @@ function renderMore() {
     row({ lead: icoBox('ext', 'gray'), title: 'Ouvrir le dépôt sur GitHub', act: 'gh' }),
     row({ lead: icoBox('logout', 'gray'), title: '<span style="color:var(--red)">Se déconnecter</span>', act: 'logout', chev: false }),
   ]);
-  h += `<p class="footnote" style="text-align:center;margin-top:20px">${esc(OWNER)}/${esc(REPO)}</p>`;
+  h += `<p class="footnote" style="text-align:center;margin-top:20px">${esc(OWNER)}/${esc(REPO)} · version ${APP_VERSION}</p>`;
   return h;
 }
 async function loadRuns() {
@@ -585,7 +586,7 @@ $('#vreload').onclick = () => current && openViewer(current);
 $('#vskip').onclick = () => { ui.skip = !ui.skip; current && openViewer(current); };
 $('#vmoment').onclick = () => momentSheet();
 // Simuler le moment (heure du jour, météo, jour spécial) pour les œuvres qui utilisent moment.js
-async function momentSheet() {
+async function momentSheet(piece) {
   const opt = (name, cur, list) => `<select class="field" name="${name}">${list.map(([v, l]) => `<option value="${v}" ${v === (cur || '') ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
   const days = (S?.f.dates.data || []).map(d => [d.title, d.title]);
   const v = await openSheet({
@@ -597,7 +598,8 @@ async function momentSheet() {
     onOk: panel => ({ phase: val(panel, '[name=phase]'), sky: val(panel, '[name=sky]'), day: val(panel, '[name=day]') }),
   });
   if (!v) return;
-  ui.moment = v; current && openViewer(current);
+  ui.moment = v; if (piece) ui.skip = false;
+  const p = piece || current; if (p) openViewer(p);
 }
 $('#vbar').addEventListener('pointerdown', dimBar);
 
@@ -607,6 +609,7 @@ async function pieceSheet(p) {
   const status = p.kind === 'draft' ? 'Brouillon' : p.kind === 'pending' ? 'En file d\'attente' : p.showAt > localNow() ? 'Publiée, pas encore visible' : 'Déjà vue';
   const actions = [
     ['view', 'eye', 'Voir', 'rose'],
+    p.type === 'html' && ['moment', 'sun', 'Voir à un autre moment', 'orange'],
     p.type === 'html' && ['skip', 'skip', 'Voir sans l\'intro', 'purple'],
     p.kind === 'pending' && ['date', 'calendar', 'Changer la date', 'blue'],
     p.kind === 'draft' && ['queue', 'listPlus', 'Mettre en file d\'attente', 'green'],
@@ -622,6 +625,7 @@ async function pieceSheet(p) {
   if (!v) return;
   if (v === 'view' || v === 'skip') { ui.skip = v === 'skip'; return openViewer(p); }
   if (v === 'date') return dateSheet(p);
+  if (v === 'moment') return momentSheet(p);
   if (v === 'queue' || v === 'unqueue') {
     const piece = S.pieces.find(x => x.id === p.id), was = piece.kind;
     return withUndo(v === 'queue' ? `« ${p.title} » mise en file` : `« ${p.title} » remise en brouillon`, {
