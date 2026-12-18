@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<!-- Modèle « Photo + message » (créé depuis l'Atelier). La photo s'anime doucement, le message apparaît mot à mot.
+     Toucher l'écran cache ou montre le message. Tests : ?skip (tout affiché d'un coup). -->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Aref+Ruqaa:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
+  #ph { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transform: scale(1.12);
+        transition: opacity 1.6s ease, transform 14s cubic-bezier(.2,.6,.3,1); }
+  #ph.in { opacity: 1; transform: scale(1); }
+  #veil { position: fixed; inset: 0; background: linear-gradient(to top, rgba(0,0,0,.78) 0%, rgba(0,0,0,.35) 32%, rgba(0,0,0,0) 55%),
+          radial-gradient(130% 90% at 50% 40%, transparent 60%, rgba(0,0,0,.45)); transition: opacity .6s; }
+  #txt { position: fixed; left: 7%; right: 7%; bottom: calc(9% + env(safe-area-inset-bottom, 0px)); color: #fff; text-align: center;
+         font: 700 clamp(28px, 8.4vw, 46px)/1.18 Caveat, "Aref Ruqaa", cursive; text-shadow: 0 2px 18px rgba(0,0,0,.6); transition: opacity .6s; }
+  #txt .w { display: inline-block; opacity: 0; transform: translateY(.35em); filter: blur(6px); transition: opacity .9s, transform .9s, filter .9s; white-space: pre; }
+  #txt .w.on { opacity: 1; transform: none; filter: none; }
+  #sig { display: block; margin-top: .5em; font-size: .62em; font-weight: 500; opacity: 0; transition: opacity 1.2s; }
+  #sig.on { opacity: .9; }
+  body.hide #txt, body.hide #veil { opacity: 0; }
+  .p { position: fixed; top: -20px; pointer-events: none; font-size: 14px; opacity: .8; animation: fall linear forwards; }
+  @keyframes fall { to { transform: translate(var(--dx), 110vh) rotate(var(--r)); } }
+  @media (prefers-reduced-motion: reduce) { #ph, #txt .w, #sig { transition: none; } .p { display: none; } }
+</style>
+</head>
+<body>
+<img id="ph" alt="">
+<div id="veil"></div>
+<div id="txt" dir="auto"><span id="words"></span><span id="sig" dir="auto"></span></div>
+<script>
+const D = /*DATA*/null || { photo: '', message: 'Exemple de message', signature: '' };
+const skip = new URLSearchParams(location.search).has('skip') || matchMedia('(prefers-reduced-motion: reduce)').matches;
+const ph = document.getElementById('ph'), words = document.getElementById('words'), sig = document.getElementById('sig');
+ph.src = D.photo;
+ph.onload = () => requestAnimationFrame(() => ph.classList.add('in'));
+// mot par mot (garde les lettres arabes liées à l'intérieur d'un mot)
+const parts = (D.message || '').split(/(\s+)/).filter(Boolean);
+const spans = parts.map(p => { if (/^\s+$/.test(p)) { if (p.includes('\n')) words.append(document.createElement('br')); else words.append(' '); return null; } const s = document.createElement('span'); s.className = 'w'; s.textContent = p; words.append(s); return s; }).filter(Boolean);
+sig.textContent = D.signature || '';
+if (skip) { spans.forEach(s => s.classList.add('on')); sig.classList.add('on'); }
+else {
+  spans.forEach((s, i) => setTimeout(() => s.classList.add('on'), 1500 + i * 260));
+  setTimeout(() => sig.classList.add('on'), 1900 + spans.length * 260);
+  // quelques pétales qui tombent
+  const petals = ['🌸', '🤍', '🌷', '✨'];
+  setInterval(() => {
+    if (document.hidden) return;
+    const p = document.createElement('span'); p.className = 'p'; p.textContent = petals[Math.random() * petals.length | 0];
+    p.style.left = Math.random() * 100 + 'vw'; p.style.setProperty('--dx', (Math.random() * 80 - 40) + 'px'); p.style.setProperty('--r', (Math.random() * 360 - 180) + 'deg');
+    p.style.animationDuration = 7 + Math.random() * 5 + 's'; p.style.fontSize = 10 + Math.random() * 10 + 'px';
+    document.body.append(p); setTimeout(() => p.remove(), 13000);
+  }, 1400);
+}
+addEventListener('click', () => document.body.classList.toggle('hide'));
+
+// Fond d'écran : la photo et le message, à la taille du téléphone
+window.wallpaper = async (W, H) => {
+  const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+  await ph.decode().catch(() => {});
+  const k = Math.max(W / ph.naturalWidth, H / ph.naturalHeight);
+  g.drawImage(ph, (W - ph.naturalWidth * k) / 2, (H - ph.naturalHeight * k) / 2, ph.naturalWidth * k, ph.naturalHeight * k);
+  const gr = g.createLinearGradient(0, H, 0, H * .45); gr.addColorStop(0, 'rgba(0,0,0,.78)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  if (!document.body.classList.contains('hide')) {
+    const fs = Math.min(W * .084, 46 * W / innerWidth), maxW = W * .86;
+    g.font = `700 ${fs}px Caveat, "Aref Ruqaa", cursive`; g.fillStyle = '#fff'; g.textAlign = 'center'; g.shadowColor = 'rgba(0,0,0,.6)'; g.shadowBlur = fs * .4;
+    const lines = []; for (const para of (D.message || '').split('\n')) { let l = ''; for (const w of para.split(/\s+/)) { const t = l ? l + ' ' + w : w; if (g.measureText(t).width > maxW && l) { lines.push(l); l = w; } else l = t; } lines.push(l); }
+    const lh = fs * 1.18, sigH = D.signature ? lh : 0; let y = H * .91 - sigH - (lines.length - 1) * lh;
+    for (const l of lines) { g.fillText(l, W / 2, y); y += lh; }
+    if (D.signature) { g.font = `500 ${fs * .62}px Caveat, "Aref Ruqaa", cursive`; g.fillText(D.signature, W / 2, y + fs * .1); }
+  }
+  return c;
+};
+</script>
+</body>
+</html>

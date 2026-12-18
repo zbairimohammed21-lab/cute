@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<!-- Modèle « Ciel étoilé » (créé depuis l'Atelier). Un ciel de nuit qui scintille, des étoiles filantes ;
+     quelques étoiles se relient en cœur, puis le texte apparaît. Tests : ?skip -->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Aref+Ruqaa:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #050816; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  #txt { position: fixed; left: 8%; right: 8%; top: 58%; text-align: center; color: #fff6e6; pointer-events: none;
+         font: 700 clamp(28px, 8.6vw, 48px)/1.2 Caveat, "Aref Ruqaa", cursive; text-shadow: 0 0 18px rgba(255,220,160,.55), 0 0 2px rgba(255,255,255,.8);
+         opacity: 0; transform: translateY(12px); transition: opacity 2.4s ease, transform 2.4s ease; white-space: pre-wrap; }
+  #sub { display: block; margin-top: .6em; font-size: .55em; font-weight: 500; opacity: .85; }
+  #txt.on { opacity: 1; transform: none; }
+  @media (prefers-reduced-motion: reduce) { #txt { transition: none; } }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="txt" dir="auto"><span id="main"></span><span id="sub" dir="auto"></span></div>
+<script>
+const D = /*DATA*/null || { text: 'Exemple de texte', subtext: '' };
+const skip = new URLSearchParams(location.search).has('skip'), still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+document.getElementById('main').textContent = D.text || '';
+document.getElementById('sub').textContent = D.subtext || '';
+const cv = document.getElementById('c'), g = cv.getContext('2d');
+let W, H, dpr, stars = [], heart = [];
+const rnd = (a, b) => a + Math.random() * (b - a);
+function setup() {
+  dpr = Math.min(devicePixelRatio || 1, 2); W = innerWidth; H = innerHeight;
+  cv.width = W * dpr; cv.height = H * dpr; g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  // étoiles : plus denses dans une bande de voie lactée en diagonale
+  stars = [];
+  const n = Math.round(W * H / 900);
+  for (let i = 0; i < n; i++) {
+    let x = Math.random() * W, y = Math.random() * H;
+    if (i % 3 === 0) { const t = Math.random(); x = t * W + rnd(-.12, .12) * W; y = (1 - t) * H * .75 + rnd(-.08, .08) * H; }
+    const big = Math.random() < .04;
+    stars.push({ x, y, r: big ? rnd(1.1, 1.8) : rnd(.25, .9), a: rnd(.3, 1), tw: rnd(.6, 2.4), ph: rnd(0, 7), hue: Math.random() < .15 ? 30 : Math.random() < .2 ? 220 : 0 });
+  }
+  // le cœur-constellation, en haut de l'écran
+  const cx = W / 2, cy = H * .32, s = Math.min(W, H) * .022;
+  heart = [];
+  for (let i = 0; i < 14; i++) {
+    const t = i / 14 * Math.PI * 2;
+    const x = 16 * Math.sin(t) ** 3, y = -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t));
+    heart.push({ x: cx + x * s + rnd(-3, 3), y: cy + y * s + rnd(-3, 3) });
+  }
+}
+let shoot = null, nextShoot = 2.5;
+const T0 = performance.now() / 1000 - (skip ? 30 : 0);
+function frame(now) {
+  const t = now / 1000 - T0;
+  const sky = g.createLinearGradient(0, 0, 0, H);
+  sky.addColorStop(0, '#03040d'); sky.addColorStop(.55, '#0b1030'); sky.addColorStop(.85, '#2a1840'); sky.addColorStop(1, '#4a2240');
+  g.fillStyle = sky; g.fillRect(0, 0, W, H);
+  // halo de la voie lactée
+  g.save(); g.translate(W / 2, H * .38); g.rotate(-Math.atan2(H * .75, W)); const mw = g.createLinearGradient(0, -H * .12, 0, H * .12);
+  mw.addColorStop(0, 'rgba(120,110,200,0)'); mw.addColorStop(.5, 'rgba(150,130,210,.10)'); mw.addColorStop(1, 'rgba(120,110,200,0)'); g.fillStyle = mw; g.fillRect(-W * 1.5, -H * .12, W * 3, H * .24); g.restore();
+  for (const s of stars) {
+    const a = s.a * (still ? 1 : .6 + .4 * Math.sin(t * s.tw + s.ph));
+    g.fillStyle = s.hue ? `hsla(${s.hue},80%,85%,${a})` : `rgba(255,255,255,${a})`;
+    g.beginPath(); g.arc(s.x, s.y, s.r, 0, 7); g.fill();
+    if (s.r > 1.1) { g.fillStyle = `rgba(255,255,255,${a * .15})`; g.beginPath(); g.arc(s.x, s.y, s.r * 4, 0, 7); g.fill(); }
+  }
+  // constellation : les étoiles du cœur s'allument, puis se relient
+  const k = Math.min(1, Math.max(0, (t - 1.5) / 4));
+  heart.forEach((p, i) => {
+    const on = Math.min(1, Math.max(0, (t - 1 - i * .12) * 1.5)), tw = .8 + .2 * Math.sin(t * 2 + i);
+    if (!on) return;
+    const glow = g.createRadialGradient(p.x, p.y, 0, p.x, p.y, 10); glow.addColorStop(0, `rgba(255,230,200,${.9 * on * tw})`); glow.addColorStop(1, 'rgba(255,200,180,0)');
+    g.fillStyle = glow; g.beginPath(); g.arc(p.x, p.y, 10, 0, 7); g.fill();
+    g.fillStyle = `rgba(255,255,255,${on})`; g.beginPath(); g.arc(p.x, p.y, 1.8, 0, 7); g.fill();
+  });
+  if (k > 0) {
+    g.strokeStyle = 'rgba(255,215,190,.55)'; g.lineWidth = 1; g.setLineDash([]);
+    const seg = k * heart.length;
+    g.beginPath(); g.moveTo(heart[0].x, heart[0].y);
+    for (let i = 1; i <= Math.floor(seg) && i <= heart.length; i++) { const p = heart[i % heart.length]; g.lineTo(p.x, p.y); }
+    const f = seg - Math.floor(seg), a = heart[Math.floor(seg) % heart.length], b = heart[(Math.floor(seg) + 1) % heart.length];
+    if (k < 1) g.lineTo(a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f);
+    g.stroke();
+  }
+  // étoiles filantes
+  if (!still) {
+    if (!shoot && t > nextShoot) { const x = rnd(W * .2, W), y = rnd(0, H * .4); shoot = { x, y, t0: t, dx: -rnd(.6, 1) * W, dy: rnd(.25, .45) * H }; nextShoot = t + rnd(4, 9); }
+    if (shoot) {
+      const p = (t - shoot.t0) / .9;
+      if (p > 1) shoot = null;
+      else {
+        const hx = shoot.x + shoot.dx * p, hy = shoot.y + shoot.dy * p, tx = hx - shoot.dx * .18, ty = hy - shoot.dy * .18;
+        const ln = g.createLinearGradient(hx, hy, tx, ty); ln.addColorStop(0, `rgba(255,255,255,${1 - p})`); ln.addColorStop(1, 'rgba(255,255,255,0)');
+        g.strokeStyle = ln; g.lineWidth = 1.6; g.beginPath(); g.moveTo(hx, hy); g.lineTo(tx, ty); g.stroke();
+      }
+    }
+  }
+  if (!still) requestAnimationFrame(frame);
+}
+setup(); addEventListener('resize', () => { setup(); if (still) frame(performance.now()); });
+requestAnimationFrame(frame);
+if (skip || still) { const t = document.getElementById('txt'); t.style.transition = 'none'; t.classList.add('on'); }
+else setTimeout(() => document.getElementById('txt').classList.add('on'), 6200);
+
+// Fond d'écran : le ciel et le texte
+window.wallpaper = async (W2, H2) => {
+  const c = document.createElement('canvas'); c.width = W2; c.height = H2; const x = c.getContext('2d');
+  x.drawImage(cv, 0, 0, W2, H2);
+  const fs = Math.min(W2 * .086, 48 * W2 / W), maxW = W2 * .84;
+  x.font = `700 ${fs}px Caveat, "Aref Ruqaa", cursive`; x.fillStyle = '#fff6e6'; x.textAlign = 'center'; x.textBaseline = 'top'; x.shadowColor = 'rgba(255,220,160,.55)'; x.shadowBlur = fs * .4;
+  let y = H2 * .58;
+  for (const para of (D.text || '').split('\n')) { let l = ''; for (const w of para.split(/\s+/)) { const t = l ? l + ' ' + w : w; if (x.measureText(t).width > maxW && l) { x.fillText(l, W2 / 2, y); y += fs * 1.2; l = w; } else l = t; } x.fillText(l, W2 / 2, y); y += fs * 1.2; }
+  if (D.subtext) { x.font = `500 ${fs * .55}px Caveat, "Aref Ruqaa", cursive`; x.fillText(D.subtext, W2 / 2, y + fs * .3); }
+  return c;
+};
+</script>
+</body>
+</html>

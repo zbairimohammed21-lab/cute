@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<!-- Modèle « Lettre écrite à la main » (créé depuis l'Atelier). La feuille arrive, l'encre écrit la lettre mot à mot,
+     puis la signature et un cachet de cire. Toucher l'écran termine l'écriture. Tests : ?skip -->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Aref+Ruqaa:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  body { background: radial-gradient(120% 80% at 50% 30%, #5a3b26 0%, #3a2416 55%, #24160d 100%); display: grid; place-items: center; }
+  /* grain du bois */
+  body::before { content: ""; position: fixed; inset: 0; opacity: .25; pointer-events: none;
+    background: repeating-linear-gradient(93deg, rgba(0,0,0,.25) 0 2px, transparent 2px 9px), repeating-linear-gradient(87deg, rgba(255,220,180,.08) 0 1px, transparent 1px 23px); }
+  #paper { position: relative; width: min(88vw, 520px); height: min(84vh, 880px); box-sizing: border-box; padding: 9% 9% 15%;
+    background: linear-gradient(180deg, rgba(255,255,255,.35), transparent 30%), radial-gradient(140% 100% at 30% 20%, #fdf8ec 0%, #f6eddb 60%, #eadcc0 100%);
+    border-radius: 3px; box-shadow: 0 30px 60px rgba(0,0,0,.55), 0 2px 6px rgba(0,0,0,.4);
+    transform: translateY(110vh) rotate(-6deg); transition: transform 1.5s cubic-bezier(.2,.8,.25,1); }
+  #paper.in { transform: rotate(-1.2deg); }
+  /* lignes et marge, très légères */
+  #paper::before { content: ""; position: absolute; inset: 0; border-radius: 3px; pointer-events: none;
+    background: repeating-linear-gradient(180deg, transparent 0 calc(var(--lh, 34px) - 1px), rgba(90,120,170,.16) calc(var(--lh, 34px) - 1px) var(--lh, 34px)) 0 var(--top, 60px) / 100% calc(100% - var(--top, 60px)) no-repeat; }
+  #ink { position: relative; height: 100%; color: #23305e; font-family: Caveat, "Aref Ruqaa", cursive; font-weight: 500; white-space: pre-wrap; overflow: hidden; }
+  #ink .w { opacity: 0; filter: blur(2px); transition: opacity .5s, filter .5s; }
+  #ink .w.on { opacity: 1; filter: none; }
+  #sig { position: absolute; right: 9%; bottom: 7%; color: #23305e; font: 700 30px Caveat, "Aref Ruqaa", cursive; opacity: 0; transition: opacity 1.2s; transform: rotate(-4deg); }
+  #seal { position: absolute; left: 9%; bottom: 5%; width: 54px; height: 54px; border-radius: 50%; display: grid; place-items: center; color: rgba(255,220,220,.85); font-size: 22px;
+    background: radial-gradient(circle at 35% 30%, #d4485a, #8e1d2c 70%); box-shadow: 0 3px 8px rgba(0,0,0,.35), inset 0 0 0 4px rgba(0,0,0,.12);
+    opacity: 0; transform: scale(1.8); transition: opacity .4s, transform .5s cubic-bezier(.3,1.6,.5,1); }
+  .done #sig { opacity: 1; } .done #seal { opacity: 1; transform: none; }
+  @media (prefers-reduced-motion: reduce) { #paper, #ink .w, #sig, #seal { transition: none; } }
+</style>
+</head>
+<body>
+<div id="paper"><div id="ink" dir="auto"></div><div id="sig" dir="auto"></div><div id="seal">♥</div></div>
+<script>
+const D = /*DATA*/null || { text: 'Exemple de lettre', signature: '' };
+const skip = new URLSearchParams(location.search).has('skip') || matchMedia('(prefers-reduced-motion: reduce)').matches;
+const paper = document.getElementById('paper'), ink = document.getElementById('ink'), sig = document.getElementById('sig');
+sig.textContent = D.signature || '';
+// mots (et espaces) : les lettres arabes restent liées à l'intérieur d'un mot
+const spans = (D.text || '').split(/(\s+)/).filter(Boolean).map(p => { if (/^\s+$/.test(p)) { ink.append(p); return null; } const s = document.createElement('span'); s.className = 'w'; s.textContent = p; ink.append(s); return s; }).filter(Boolean);
+// taille d'écriture : la plus grande qui tient sur la feuille
+function fit() {
+  let fs = 40; spans.forEach(s => s.classList.add('on'));
+  do { ink.style.fontSize = fs + 'px'; ink.style.lineHeight = fs * 1.2 + 'px'; fs -= 1; } while (ink.scrollHeight > ink.clientHeight + 1 && fs > 12);
+  paper.style.setProperty('--lh', fs * 1.2 + 1.2 + 'px'); paper.style.setProperty('--top', getComputedStyle(paper).paddingTop);
+  if (!finished) spans.forEach(s => s.classList.remove('on'));
+}
+let finished = false, timer = null;
+function finish() { finished = true; clearTimeout(timer); spans.forEach(s => s.classList.add('on')); paper.classList.add('done'); }
+function write(i = 0) {
+  if (finished) return;
+  if (i >= spans.length) return setTimeout(finish, 500);
+  spans[i].classList.add('on');
+  const w = spans[i].textContent, pause = /[.!?…]$/.test(w) ? 650 : /[,;:]$/.test(w) ? 380 : 0;
+  timer = setTimeout(() => write(i + 1), 170 + w.length * 22 + pause);
+}
+(document.fonts?.ready || Promise.resolve()).then(() => {
+  fit(); addEventListener('resize', fit);
+  if (skip) { paper.classList.add('in'); finish(); return; }
+  requestAnimationFrame(() => paper.classList.add('in'));
+  setTimeout(() => write(), 1700);
+});
+addEventListener('click', finish);
+
+// Fond d'écran : la feuille avec la lettre entière
+window.wallpaper = async (W, H) => {
+  const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+  const gr = g.createRadialGradient(W / 2, H * .3, 0, W / 2, H * .3, H); gr.addColorStop(0, '#5a3b26'); gr.addColorStop(1, '#24160d'); g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  const pw = W * .88, ph = H * .84, px = (W - pw) / 2, py = (H - ph) / 2;
+  g.save(); g.translate(W / 2, H / 2); g.rotate(-.02); g.translate(-W / 2, -H / 2);
+  g.shadowColor = 'rgba(0,0,0,.5)'; g.shadowBlur = W * .05; g.fillStyle = '#f8f0e0'; g.fillRect(px, py, pw, ph); g.shadowBlur = 0;
+  const fs = parseFloat(ink.style.fontSize || 30) * pw / (paper.clientWidth || pw), lh = fs * 1.2, maxW = pw * .82; // même mise en page qu'à l'écran
+  g.fillStyle = '#23305e'; g.font = `500 ${fs}px Caveat, "Aref Ruqaa", cursive`; g.textBaseline = 'top';
+  const rtl = /[؀-ۿ]/.test(D.text || ''); g.textAlign = rtl ? 'right' : 'left'; const x0 = rtl ? px + pw * .91 : px + pw * .09;
+  let y = py + ph * .07;
+  for (const para of (D.text || '').split('\n')) { let l = ''; for (const w of para.split(/\s+/)) { const t = l ? l + ' ' + w : w; if (g.measureText(t).width > maxW && l) { g.fillText(l, x0, y); y += lh; l = w; } else l = t; } g.fillText(l, x0, y); y += lh; }
+  if (D.signature) { g.textAlign = 'right'; g.font = `700 ${fs * 1.1}px Caveat, "Aref Ruqaa", cursive`; g.fillText(D.signature, px + pw * .91, py + ph * .87); }
+  g.restore(); return c;
+};
+</script>
+</body>
+</html>

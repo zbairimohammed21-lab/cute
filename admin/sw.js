@@ -2,8 +2,8 @@
 // view/<chemin du dépôt> → sert le fichier tel qu'il est sur GitHub (brouillons et file d'attente compris,
 // que GitHub Pages ne publie pas), avec le bon type, depuis la même origine : les œuvres s'affichent
 // comme sur son site (images, polices, canvas…).
-const CACHE = 'atelier-v7';
-const SHELL = ['./', 'index.html', 'admin.css', 'app.js', 'theme.js', 'manifest.webmanifest', 'icon.svg', 'sc-idea.png', 'sc-notif.png'];
+const CACHE = 'atelier-v8';
+const SHELL = ['./', 'index.html', 'admin.css', 'app.js', 'theme.js', 'manifest.webmanifest', 'icon.svg', 'sc-idea.png', 'sc-notif.png', 'models/photo.html', 'models/lettre.html', 'models/ciel.html', 'models/compte.html'];
 const TYPES = { html: 'text/html', js: 'text/javascript', mjs: 'text/javascript', css: 'text/css', json: 'application/json', svg: 'image/svg+xml', txt: 'text/plain', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', woff2: 'font/woff2', woff: 'font/woff', ttf: 'font/ttf', mp3: 'audio/mpeg', ogg: 'audio/ogg', mp4: 'video/mp4', webm: 'video/webm' };
 
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => Promise.all(SHELL.map(f => c.add(f).catch(() => {}))))); self.skipWaiting(); });

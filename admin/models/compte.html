@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<!-- Modèle « Compte à rebours » (créé depuis l'Atelier). Jours, heures, minutes, secondes jusqu'au moment choisi
+     (heure de son téléphone) ; à zéro, le message apparaît avec une pluie de cœurs. Tests : ?fin (le moment est arrivé) -->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Aref+Ruqaa:wght@400;700&family=Nunito:wght@600;800&display=swap" rel="stylesheet">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  body { background: linear-gradient(160deg, #ffb3c7, #ff8fab 35%, #c77dff 75%, #7b5cff); background-size: 200% 200%; animation: bg 18s ease-in-out infinite alternate;
+         color: #fff; font-family: Nunito, system-ui, sans-serif; display: grid; place-items: center; text-align: center; }
+  @keyframes bg { to { background-position: 100% 100%; } }
+  main { width: 88%; max-width: 520px; }
+  #title { font: 700 clamp(30px, 9vw, 50px)/1.15 Caveat, "Aref Ruqaa", cursive; text-shadow: 0 2px 16px rgba(120,0,60,.35); margin-bottom: 7vh; white-space: pre-wrap; }
+  #grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
+  .cell { background: rgba(255,255,255,.2); border: 1px solid rgba(255,255,255,.4); border-radius: 22px; padding: 18px 0 14px; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+          box-shadow: 0 10px 30px rgba(90,0,60,.15); }
+  .cell b { display: block; font-weight: 800; font-size: clamp(44px, 15vw, 76px); line-height: 1; font-variant-numeric: tabular-nums; }
+  .cell span { display: block; margin-top: 6px; font-weight: 600; font-size: 15px; letter-spacing: .04em; opacity: .9; }
+  .cell b.tick { animation: tick .35s ease; }
+  @keyframes tick { from { transform: translateY(-6px); opacity: .5; } }
+  #when { margin-top: 5vh; font-weight: 600; font-size: 16px; opacity: .9; }
+  #end { display: none; font: 700 clamp(34px, 10vw, 56px)/1.18 Caveat, "Aref Ruqaa", cursive; text-shadow: 0 2px 20px rgba(120,0,60,.4); white-space: pre-wrap; animation: pop 1.2s cubic-bezier(.3,1.5,.5,1); }
+  @keyframes pop { from { transform: scale(.6); opacity: 0; } }
+  body.fin #count { display: none; } body.fin #end { display: block; }
+  .h { position: fixed; bottom: -40px; pointer-events: none; animation: up linear forwards; }
+  @keyframes up { to { transform: translate(var(--dx), -115vh) rotate(var(--r)); opacity: .2; } }
+  @media (prefers-reduced-motion: reduce) { body { animation: none; } .h { display: none; } }
+</style>
+</head>
+<body>
+<main>
+  <div id="count">
+    <div id="title" dir="auto"></div>
+    <div id="grid">
+      <div class="cell"><b id="d">0</b><span>jours</span></div><div class="cell"><b id="h">0</b><span>heures</span></div>
+      <div class="cell"><b id="m">0</b><span>minutes</span></div><div class="cell"><b id="s">0</b><span>secondes</span></div>
+    </div>
+    <div id="when"></div>
+  </div>
+  <div id="end" dir="auto"></div>
+</main>
+<script>
+const D = /*DATA*/null || { title: 'Exemple', target: '2027-01-01T00:00', message: 'C\'est le moment !' };
+const qs = new URLSearchParams(location.search), still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+document.getElementById('title').textContent = D.title || '';
+document.getElementById('end').textContent = D.message || '';
+const target = new Date(D.target); // heure locale de son téléphone
+document.getElementById('when').textContent = target.toLocaleString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+const el = k => document.getElementById(k), last = {};
+let rain = null;
+function set(k, v) { if (last[k] === v) return; last[k] = v; const b = el(k); b.textContent = v; if (!still) { b.classList.remove('tick'); void b.offsetWidth; b.classList.add('tick'); } }
+function heartBurst(n) {
+  for (let i = 0; i < n; i++) setTimeout(() => {
+    const p = document.createElement('span'); p.className = 'h'; p.textContent = ['💗', '💖', '💕', '✨', '🤍'][Math.random() * 5 | 0];
+    p.style.left = Math.random() * 100 + 'vw'; p.style.fontSize = 16 + Math.random() * 22 + 'px';
+    p.style.setProperty('--dx', (Math.random() * 120 - 60) + 'px'); p.style.setProperty('--r', (Math.random() * 90 - 45) + 'deg');
+    p.style.animationDuration = 4 + Math.random() * 4 + 's'; document.body.append(p); setTimeout(() => p.remove(), 9000);
+  }, i * 90);
+}
+function tick() {
+  const ms = qs.has('fin') ? 0 : target - Date.now();
+  if (ms <= 0) {
+    if (!document.body.classList.contains('fin')) { document.body.classList.add('fin'); if (!still) { heartBurst(40); rain = setInterval(() => !document.hidden && heartBurst(4), 2500); } }
+    return;
+  }
+  const s = Math.floor(ms / 1000);
+  set('d', Math.floor(s / 86400)); set('h', Math.floor(s % 86400 / 3600)); set('m', Math.floor(s % 3600 / 60)); set('s', s % 60);
+}
+tick(); setInterval(tick, 1000);
+if (!still) setInterval(() => !document.hidden && !document.body.classList.contains('fin') && heartBurst(1), 2200);
+
+// Fond d'écran : dégradé, titre et compte (ou le message, si le moment est passé)
+window.wallpaper = async (W, H) => {
+  const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+  const gr = g.createLinearGradient(0, 0, W, H); gr.addColorStop(0, '#ffb3c7'); gr.addColorStop(.35, '#ff8fab'); gr.addColorStop(.75, '#c77dff'); gr.addColorStop(1, '#7b5cff');
+  g.fillStyle = gr; g.fillRect(0, 0, W, H); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  const k = W / innerWidth, wrap = (txt, fs, y, font) => { g.font = font; const maxW = W * .84; const out = []; for (const para of txt.split('\n')) { let l = ''; for (const w of para.split(/\s+/)) { const t = l ? l + ' ' + w : w; if (g.measureText(t).width > maxW && l) { out.push(l); l = w; } else l = t; } out.push(l); } out.forEach((l, i) => g.fillText(l, W / 2, y + (i - (out.length - 1) / 2) * fs * 1.18)); };
+  if (document.body.classList.contains('fin')) { const fs = Math.min(W * .1, 56 * k); wrap(D.message || '', fs, H / 2, `700 ${fs}px Caveat, "Aref Ruqaa", cursive`); }
+  else {
+    const fs = Math.min(W * .09, 50 * k); wrap(D.title || '', fs, H * .3, `700 ${fs}px Caveat, "Aref Ruqaa", cursive`);
+    const days = el('d').textContent; g.font = `800 ${W * .3}px Nunito, sans-serif`; g.fillText(days, W / 2, H * .55);
+    g.font = `600 ${W * .05}px Nunito, sans-serif`; g.fillText(+days > 1 ? 'jours' : 'jour', W / 2, H * .55 + W * .2);
+  }
+  return c;
+};
+</script>
+</body>
+</html>

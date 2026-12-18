@@ -15,7 +15,7 @@ const BRANCH = 'main';
 const SITE = `https://${OWNER}.github.io/${REPO}/`;
 const VAPID_PUBLIC = 'BMogyW3yP33RbNsvf-Ai08ahhK4E4J81bYpra3npVq27mPJFrc43Z0HNQLDwrXmn69tIEssQrdXVHJwhf7FoOB0';
 const NEW_ART_MSG = 'Une nouvelle surprise t\'attend 💌'; // même texte que push/send.mjs
-const APP_VERSION = '2026-12-18.4'; // affichée en bas des Réglages : permet de voir si l'app est à jour
+const APP_VERSION = '2026-12-18.5'; // affichée en bas des Réglages : permet de voir si l'app est à jour
 const FOLDER = { draft: '_drafts', pending: '_pending', live: 'live' };
 const FILES = {
   planned: ['push/planned.json', {}], messages: ['push/messages.json', []], sent: ['push/sent.json', {}],
@@ -56,7 +56,11 @@ const P = {
   globe: '<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20M2 12h20"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2m-7.07-14.07 1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>',
   pin: '<path d="M20 10c0 4.99-5.54 10.19-7.4 11.8a1 1 0 0 1-1.2 0C9.54 20.19 4 14.99 4 10a8 8 0 0 1 16 0"/><circle cx="12" cy="10" r="3"/>',
-  circle: '<circle cx="12" cy="12" r="9"/>', checkCircle: '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
+  circle: '<circle cx="12" cy="12" r="9"/>',
+  image: '<rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>',
+  pen: '<path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/>',
+  star: '<path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z"/>',
+  timer: '<line x1="10" x2="14" y1="2" y2="2"/><line x1="12" x2="15" y1="14" y2="11"/><circle cx="12" cy="14" r="8"/>', checkCircle: '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
 };
 const ic = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${P[n]}</svg>`;
 
@@ -311,6 +315,7 @@ function renderArt() {
   } else h += '<div class="hero-title">Rien de prévu</div><div class="hero-sub">Mets un brouillon en file d\'attente pour la suite.</div>';
   if (cur) h += `<button class="hero-now" data-act="view" data-id="${esc(cur.id)}">${icoBox('phone', 'rose')}<span class="row-main"><span class="row-sub">En ce moment chez elle</span><span class="row-title">${esc(cur.title)}</span></span><span class="chev">${ic('chevR')}</span></button>`;
   h += '</div>';
+  h += `<button class="btn btn--tinted btn--block" data-act="create" style="margin-top:14px">${ic('plus')} Créer une œuvre</button>`;
   h += segmented('artSeg', [['up', `À venir ${up.length}`], ['drafts', `Brouillons ${drafts().length}`], ['archive', `Archive ${shownLive().length}`]]);
   h += `<div class="seg-body" data-body="artSeg" style="margin-top:14px">${artBody()}</div>`;
   h += `<p class="footnote">Une œuvre tous les ${S.sched.everyDays} jours à ${S.sched.time}, heure de son téléphone. Publication automatique chaque soir.</p>`;
@@ -572,9 +577,10 @@ function openViewer(p) {
   current = p; tellSW();
   const body = $('#vbody'); body.innerHTML = '';
   $('#vtitle').textContent = p.title || p.id;
-  $('#vskip').hidden = p.type !== 'html' || !!p.url; $('#vskip').classList.toggle('on', ui.skip);
-  $('#vmoment').hidden = !p.url && p.type !== 'html'; $('#vmoment').classList.toggle('on', !!momentQS());
-  if (p.url) { const f = document.createElement('iframe'); f.src = withQS(p.url, momentQS()); body.append(f); }
+  $('#vskip').hidden = p.type !== 'html' || !!p.url || !!p.srcdoc; $('#vskip').classList.toggle('on', ui.skip);
+  $('#vmoment').hidden = !!p.srcdoc || (!p.url && p.type !== 'html'); $('#vmoment').classList.toggle('on', !!momentQS());
+  if (p.srcdoc) { const f = document.createElement('iframe'); f.srcdoc = p.srcdoc; f.allow = 'autoplay; fullscreen'; body.append(f); }
+  else if (p.url) { const f = document.createElement('iframe'); f.src = withQS(p.url, momentQS()); body.append(f); }
   else if (p.type === 'html') { const f = document.createElement('iframe'); f.src = withQS(`view/art/${FOLDER[p.kind]}/${p.id}/art.html${ui.skip ? '?skip' : ''}`, momentQS()); f.allow = 'autoplay; fullscreen'; body.append(f); }
   else if (p.type === 'ascii') {
     fetch(`view/art/${FOLDER[p.kind]}/${p.id}/art.txt`).then(r => r.text()).then(t => {
@@ -584,7 +590,7 @@ function openViewer(p) {
       body.append(pre);
     });
   } else body.innerHTML = '<div class="empty" style="color:#aaa;padding-top:40vh">Cette œuvre n\'a ni art.html ni art.txt.</div>';
-  if ($('#viewer').hidden) { $('#viewer').hidden = false; pushModal(() => { $('#viewer').hidden = true; $('#vbody').innerHTML = ''; current = null; }); }
+  if ($('#viewer').hidden) { $('#viewer').hidden = false; pushModal(() => { $('#viewer').hidden = true; $('#vbody').innerHTML = ''; const cb = current?.onClose; current = null; cb?.(); }); }
   dimBar();
 }
 function dimBar() { const b = $('#vbar'); b.classList.remove('dim'); clearTimeout(dimBar.t); dimBar.t = setTimeout(() => b.classList.add('dim'), 3000); }
@@ -870,6 +876,151 @@ async function siteAtSheet() {
 }
 
 // ---------- Actions ----------
+// ---------- Créer une œuvre depuis un modèle (admin/models/*.html) ----------
+// Le modèle est une page autonome avec « /*DATA*/null » : on y met le texte (et « photo.jpg »), puis on enregistre
+// art.html + meta.json (+ photo.jpg) en un seul commit, dans les brouillons ou directement dans la file d'attente.
+const MODELS = {
+  photo:  { name: 'Photo + message', icon: 'image', color: 'rose', desc: 'Ta photo, et ton message qui apparaît mot à mot.' },
+  lettre: { name: 'Lettre écrite à la main', icon: 'pen', color: 'orange', desc: 'Une feuille, l\'encre écrit ta lettre, cachet de cire.' },
+  ciel:   { name: 'Ciel étoilé', icon: 'star', color: 'purple', desc: 'Les étoiles dessinent un cœur, puis ton texte.' },
+  compte: { name: 'Compte à rebours', icon: 'timer', color: 'blue', desc: 'Jusqu\'au moment choisi, puis ton message.' },
+};
+let creating = null; // { model, v: {champs du formulaire}, photo: dataURL }
+const slugify = s => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'surprise';
+const nextPieceId = title => `${String(Math.max(0, ...[...S.pieces, ...S.live].map(p => parseInt(p.id, 10) || 0)) + 1).padStart(3, '0')}-${slugify(title)}`;
+
+// Photo réduite (1600 px au plus, JPEG) : légère à envoyer et à charger sur son téléphone
+async function photoData(file) {
+  let img;
+  try { img = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
+  catch (_) { img = new Image(); img.src = URL.createObjectURL(file); await img.decode(); }
+  const w = img.width, h = img.height, k = Math.min(1, 1600 / Math.max(w, h));
+  const c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', .85);
+}
+// Les données que lit le modèle
+function modelData(model, v, photoSrc) {
+  if (model === 'photo') return { photo: photoSrc, message: v.message, signature: v.signature };
+  if (model === 'lettre') return { text: v.message, signature: v.signature };
+  if (model === 'ciel') return { text: v.message, subtext: v.signature };
+  return { title: v.ctitle, target: `${v.tday}T${v.ttime || '00:00'}`, message: v.message };
+}
+async function buildPiece(model, v, photoSrc) {
+  const r = await fetch(`models/${model}.html`); if (!r.ok) throw new Error('modèle introuvable');
+  const json = JSON.stringify(modelData(model, v, photoSrc)).replace(/</g, '\\u003c').replace(/[\u2028\u2029]/g, ' ');
+  return (await r.text()).replace('/*DATA*/null', () => json);
+}
+// Plusieurs fichiers en un seul commit (API Git de GitHub)
+async function commitFiles(files, message) {
+  const blobs = await Promise.all(files.map(f => gh('/git/blobs', { method: 'POST', body: JSON.stringify(f.b64 ? { content: f.b64, encoding: 'base64' } : { content: f.text, encoding: 'utf-8' }) })));
+  for (let attempt = 0; ; attempt++) {
+    const ref = await gh(`/git/ref/heads/${BRANCH}`), head = ref.object.sha, base = await gh(`/git/commits/${head}`);
+    const tree = await gh('/git/trees', { method: 'POST', body: JSON.stringify({ base_tree: base.tree.sha, tree: files.map((f, i) => ({ path: f.path, mode: '100644', type: 'blob', sha: blobs[i].sha })) }) });
+    const commit = await gh('/git/commits', { method: 'POST', body: JSON.stringify({ message, tree: tree.sha, parents: [head] }) });
+    try { await gh(`/git/refs/heads/${BRANCH}`, { method: 'PATCH', body: JSON.stringify({ sha: commit.sha }) }); return; }
+    catch (e) { if (e.status !== 422 || attempt >= 2) throw e; } // quelqu'un a poussé entre-temps : on recommence sur le nouveau commit
+  }
+}
+
+async function createFlow() {
+  const m = await openSheet({
+    title: 'Créer une œuvre', cancel: 'Fermer',
+    body: `<div class="list">${Object.entries(MODELS).map(([k, x]) => `<button class="list-row" data-x="val" data-v="${k}">${icoBox(x.icon, x.color)}<span class="row-main"><span class="row-title">${x.name}</span><span class="row-sub" style="white-space:normal">${x.desc}</span></span><span class="chev">${ic('chevR')}</span></button>`).join('')}</div>
+      <p class="footnote">Tu remplis, tu regardes l'aperçu, puis tu la mets en file ou tu la gardes en brouillon.</p>`,
+  });
+  if (!m) return;
+  creating = { model: m, v: {}, photo: null };
+  return createForm();
+}
+async function createForm() {
+  const { model, v } = creating, M = MODELS[model];
+  const ta = (ph, rows = 4) => `<textarea class="field" name="message" dir="auto" rows="${rows}" placeholder="${ph}" aria-label="Texte">${esc(v.message || '')}</textarea>`;
+  const input = (name, label, ph, extra = '') => formRow(label, `<input class="field" name="${name}" dir="auto" placeholder="${ph}" value="${esc(v[name] || '')}" ${extra}>`);
+  let body = '';
+  if (model === 'photo') body += `<div class="form-group" style="padding:12px">
+      <img class="pick-prev" alt="" ${creating.photo ? `src="${creating.photo}"` : 'hidden'} style="display:block;width:100%;max-height:42vh;object-fit:cover;border-radius:10px;margin-bottom:10px">
+      <label class="btn btn--tinted btn--block" style="cursor:pointer">${ic('image')} <span class="pick-label">${creating.photo ? 'Changer de photo' : 'Choisir une photo'}</span><input type="file" accept="image/*" name="photo" hidden></label></div>`;
+  if (model === 'compte') body += `<div class="form-group">${input('ctitle', 'Titre', 'bach ntla9aw…')}
+      ${formRow('Jour', `<input class="field" type="date" name="tday" value="${esc(v.tday || '')}" min="${todayL()}">`)}
+      ${formRow('Heure', `<input class="field" type="time" name="ttime" value="${esc(v.ttime || '00:00')}">`)}</div>
+      <p class="form-label">Message quand on arrive à zéro</p>`;
+  else body += `<p class="form-label">${model === 'lettre' ? 'Ta lettre' : 'Ton message'}</p>`;
+  body += `<div class="form-group">${model === 'lettre' ? ta('3omri…', 9) : ta(model === 'compte' ? 'wsselna 💗' : 'nbghik…')}</div>`;
+  if (model !== 'compte') body += `<div class="form-group">${input('signature', model === 'ciel' ? 'Petite phrase' : 'Signature', model === 'ciel' ? 'sous le texte (facultatif)' : 'facultatif')}</div>`;
+  body += `<p class="form-label">Dans l'Atelier</p><div class="form-group">${input('title', 'Nom de l\'œuvre', M.name.toLowerCase())}
+      ${formRow('Jour d\'apparition', `<input class="field" type="date" name="day" value="${esc(v.day || '')}" min="${addDays(todayUTC(), 1)}">`)}
+      ${formRow('Heure', `<input class="field" type="time" name="time" value="${esc(v.time || S.sched.time)}">`)}</div>
+      <p class="form-error" role="alert"></p>
+      <p class="footnote">Écris en darija, en lettres latines ou arabes. Sans jour choisi, elle suit le rythme (${S.sched.everyDays} jours après la précédente), heure de son téléphone.</p>`;
+  const r = await openSheet({
+    title: M.name, ok: 'Aperçu', body,
+    mount: panel => panel.querySelector('[name=photo]')?.addEventListener('change', async e => {
+      const f = e.target.files[0]; if (!f) return;
+      const lab = panel.querySelector('.pick-label'); lab.textContent = 'Préparation…';
+      try {
+        creating.photo = await photoData(f);
+        const im = panel.querySelector('.pick-prev'); im.src = creating.photo; im.hidden = false; lab.textContent = 'Changer de photo';
+      } catch (_) { lab.textContent = 'Choisir une photo'; formError(panel, 'Cette photo ne s\'ouvre pas, essaie une autre.'); }
+    }),
+    onOk: panel => {
+      const x = {}; for (const el of panel.querySelectorAll('[name]')) if (el.name !== 'photo') x[el.name] = el.value.trim();
+      Object.assign(creating.v, x);
+      if (model === 'photo' && !creating.photo) return formError(panel, 'Choisis une photo.');
+      if (model === 'compte' && !x.tday) return formError(panel, 'Choisis le jour du compte à rebours.');
+      if (model === 'compte' && !x.ctitle) return formError(panel, 'Écris un titre.');
+      if (model !== 'compte' && !x.message) return formError(panel, 'Écris ton message.');
+      return x;
+    },
+  });
+  if (!r) return; // fermée : le brouillon en cours reste en mémoire jusqu'au prochain « Créer »
+  return createPreview();
+}
+async function createPreview() {
+  const { model, v } = creating;
+  let html; try { html = await buildPiece(model, v, creating.photo); } catch (e) { return hud('Erreur : ' + e.message, 'bad', 4000); }
+  openViewer({ title: v.title || MODELS[model].name, srcdoc: html, onClose: () => setTimeout(createDecide, 350) });
+}
+async function createDecide() {
+  if (!creating) return;
+  const d = await openSheet({ plain: true, body: `<div class="sheet-msg"><h3>${esc(creating.v.title || MODELS[creating.model].name)}</h3><p>Elle te plaît ?</p></div>
+    <div class="sheet-actions">
+      <button class="btn btn--block btn--prominent" data-x="val" data-v="queue">Mettre en file d'attente</button>
+      <button class="btn btn--block btn--tinted" data-x="val" data-v="draft">Garder en brouillon</button>
+      <button class="btn btn--block btn--gray" data-x="val" data-v="edit">Modifier</button>
+      <button class="btn btn--block btn--gray" data-x="val" data-v="preview">Revoir l'aperçu</button>
+      <button class="btn btn--block btn--destructive-tinted" data-x="val" data-v="drop">Abandonner</button>
+    </div>` });
+  if (d === 'edit') return createForm();
+  if (d === 'preview') return createPreview();
+  if (d === 'drop') { if (await confirmSheet({ title: 'Abandonner cette œuvre ?', message: 'Ce que tu as écrit sera perdu.', ok: 'Abandonner', destructive: true })) creating = null; else createDecide(); return; }
+  if (d !== 'queue' && d !== 'draft') return; // fermée sans choisir : on garde tout, « Créer une œuvre » la reprendra
+  const { model, v } = creating, title = v.title || MODELS[model].name, id = nextPieceId(title), dir = d === 'queue' ? '_pending' : '_drafts';
+  const meta = { title, model, ...(v.day ? { date: v.day } : {}), ...(v.time && v.time !== S.sched.time ? { time: v.time } : {}) };
+  hud(d === 'queue' ? 'Mise en file…' : 'Enregistrement…', 'wait', 0);
+  try {
+    const files = [
+      { path: `art/${dir}/${id}/art.html`, text: await buildPiece(model, v, creating.photo ? 'photo.jpg' : '') },
+      { path: `art/${dir}/${id}/meta.json`, text: JSON.stringify(meta, null, 2) + '\n' },
+    ];
+    if (creating.photo) files.push({ path: `art/${dir}/${id}/photo.jpg`, b64: creating.photo.split(',')[1] });
+    await commitFiles(files, `Atelier : nouvelle œuvre ${id} (${MODELS[model].name.toLowerCase()})${d === 'queue' ? ', en file' : ''}`);
+    creating = null;
+    hud(d === 'queue' ? 'En file d\'attente 💌' : 'Gardée en brouillon');
+    ui.artSeg = d === 'queue' ? 'up' : 'drafts'; showTab('art'); load();
+  } catch (e) {
+    hud(e.status === 403 || e.status === 404 ? 'Accès refusé : le jeton doit pouvoir écrire (Contents)' : 'Échec : ' + e.message, 'bad', 5000);
+  }
+}
+async function resumeCreate() {
+  if (!creating) return createFlow();
+  const r = await openSheet({ plain: true, body: `<div class="sheet-msg"><h3>Une œuvre est en cours</h3><p>« ${esc(creating.v.title || MODELS[creating.model].name)} », pas encore enregistrée.</p></div>
+    <div class="sheet-actions"><button class="btn btn--block btn--prominent" data-x="val" data-v="resume">La reprendre</button>
+    <button class="btn btn--block btn--gray" data-x="val" data-v="new">En créer une autre</button></div>` });
+  if (r === 'resume') return createForm();
+  if (r === 'new') { creating = null; return createFlow(); }
+}
+
 async function act(a, id, el) {
   if (!S) return;
   try {
@@ -888,6 +1039,7 @@ async function act(a, id, el) {
       case 'alerts': return toggleAlerts(el);
       case 'tz': return tzSheet();
       case 'city': return citySheet();
+      case 'create': haptic(6); return resumeCreate();
       case 'accent': haptic(6); THEME.set({ accent: id }); return renderScreen('more', false);
       case 'testmode': return el?.classList.contains('test-banner') ? showTab('more') : toggleTest();
       case 'site': return openViewer({ title: 'Son site, maintenant', url: SITE + 'fleurs.html' });
@@ -1002,4 +1154,5 @@ if (DO) history.replaceState(null, '', location.pathname);
   // raccourcis de l'icône (appui long) : ?do=idea / ?do=notif
   if (DO === 'idea') { showTab('ideas'); setTimeout(() => $('#ideatxt')?.focus(), 350); }
   else if (DO === 'notif' && S) { showTab('push'); planSheet(null); }
+  else if (DO === 'create' && S) { showTab('art'); createFlow(); }
 })();
