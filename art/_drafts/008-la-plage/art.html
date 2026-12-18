@@ -1,8 +1,8 @@
 <!DOCTYPE html>
 <!-- La plage : une plage vue d'en haut, en caractères. Les vagues montent et se retirent ;
      après la première vague, « love u rihab » apparaît dans le sable mouillé.
-     Moment : clair de lune la nuit, lumière dorée le reste du temps.
-     Tests : ?skip (message déjà écrit), ?t=13 (horloge en secondes), ?still (image figée), ?cols=120, ?phase=nuit -->
+     Un couple est allongé sur le sable sec, main dans la main ; l'eau ne les atteint jamais. Toujours en lumière dorée.
+     Tests : ?skip (message déjà écrit), ?t=13 (horloge en secondes), ?still (image figée), ?cols=140, ?raw (dessin du couple avant conversion) -->
 <html lang="fr">
 <head>
 <meta charset="utf-8">
@@ -15,20 +15,18 @@
 </head>
 <body>
 <canvas id="c"></canvas>
-<script src="../../../moment.js"></script>
 <script>
 {
 const cv = document.getElementById('c'), ctx = cv.getContext('2d');
 const qs = new URLSearchParams(location.search);
 
 const SX = .55, SY = .835; // orientation du rivage : mer en haut, plage en bas, message presque à plat
-const COLS = +qs.get('cols') || 100; // densité : colonnes de caractères sur la largeur du téléphone
+const COLS = +qs.get('cols') || 120; // densité : colonnes de caractères sur la largeur du téléphone
 const RAMP = [...' .:~+ox0O8@'], SRAMP = [...' ..::\'*o'], NS = SRAMP.length - 1, NR = RAMP.length - 1, ASP = .6, CYCLE = 14, LV = 16;
 const PALS = {
-  gold: { foamA: [90,200,195], foamB: [245,250,248], sea: [25,95,120], shal: [60,190,180], sand: [240,185,95], wet: [120,95,70], txt: [255,232,190] },
-  moon: { foamA: [100,150,230], foamB: [235,242,255], sea: [30,55,115], shal: [70,120,200], sand: [165,175,200], wet: [80,90,120], txt: [235,240,255] }
+  gold: { foamA: [90,200,195], foamB: [245,250,248], sea: [25,95,120], shal: [60,190,180], sand: [240,185,95], wet: [120,95,70], txt: [255,232,190] }
 };
-let W, H, cols, rows, cw, ch, tSim = qs.has('t') ? +qs.get('t') : qs.has('skip') ? CYCLE * .75 : 0, lastNow = 0, lastDraw = 0, pal = 'gold';
+let W, H, cols, rows, cw, ch, tSim = qs.has('t') ? +qs.get('t') : qs.has('skip') ? CYCLE * .75 : 0, lastNow = 0, lastDraw = 0;
 
 function hash(i, j) { let h = Math.imul(i | 0, 374761393) + Math.imul(j | 0, 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
 function vn(x, y) {
@@ -48,15 +46,214 @@ function buildMask() {
   LINES.forEach((l, i) => g.fillText(l, MW / 2, MH / 2 + (i - .5) * fs * 1.02));
   const d = g.getImageData(0, 0, MW, MH).data; MASK = new Uint8Array(MW * MH); for (let i = 0; i < MW * MH; i++) MASK[i] = d[i * 4 + 3];
 }
+// Le couple allongé sur le sable sec, vu d'en haut : dessiné une fois en vraies formes (volumes, peau, maillots, serviettes),
+// puis lu case par case et converti en caractères colorés. La mer ne monte jamais jusqu'à eux.
+const PW = 600, PH = 320, PU = .6, PS = .32; // toile du couple : 600 × 320 px = .6 × .32 en unités d'écran
+const CRAMP = [...'.:-=+*#%@'];
+let COUPLE = [], OCC = null, SHD = null;
+
+function drawCouple() {
+  const cvs = document.createElement('canvas'); cvs.width = PW; cvs.height = PH; const g = cvs.getContext('2d');
+  const sil = document.createElement('canvas'); sil.width = PW; sil.height = PH; const gs = sil.getContext('2d');
+  const tw = document.createElement('canvas'); tw.width = PW; tw.height = PH; const gt = tw.getContext('2d');
+  const X0 = 52; // sommet des têtes ; x = le long du corps (têtes à gauche), y = en travers (mer en haut)
+
+  // contour lisse d'un corps symétrique : pts = [[x, demi-largeur], ...]
+  function outline(c, cy, pts) {
+    const top = pts.map(([x, w]) => [x, cy - w]), bot = pts.map(([x, w]) => [x, cy + w]).reverse(), all = [...top, ...bot];
+    c.beginPath(); c.moveTo((all[0][0] + all[all.length - 1][0]) / 2, (all[0][1] + all[all.length - 1][1]) / 2);
+    for (let i = 0; i < all.length; i++) { const a = all[i], b = all[(i + 1) % all.length]; c.quadraticCurveTo(a[0], a[1], (a[0] + b[0]) / 2, (a[1] + b[1]) / 2); }
+    c.closePath();
+  }
+  function capsule(c, x1, y1, x2, y2, w1, w2) {
+    const a = Math.atan2(y2 - y1, x2 - x1), nx = -Math.sin(a), ny = Math.cos(a);
+    c.beginPath();
+    c.moveTo(x1 + nx * w1, y1 + ny * w1); c.lineTo(x2 + nx * w2, y2 + ny * w2);
+    c.arc(x2, y2, w2, a + Math.PI / 2, a - Math.PI / 2, true);
+    c.lineTo(x1 - nx * w1, y1 - ny * w1);
+    c.arc(x1, y1, w1, a - Math.PI / 2, a + Math.PI / 2, true);
+    c.closePath();
+  }
+  // volume : sombre sur les bords, reflet du soleil côté mer (haut-gauche)
+  function shade(c, x1, y1, x2, y2, w, base) {
+    const a = Math.atan2(y2 - y1, x2 - x1), nx = -Math.sin(a) * w, ny = Math.cos(a) * w, mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
+    c.fillStyle = base; c.fill();
+    if (!w) return;
+    const gr = c.createLinearGradient(mx - nx, my - ny, mx + nx, my + ny);
+    gr.addColorStop(0, 'rgba(40,20,10,.45)'); gr.addColorStop(.3, 'rgba(255,240,220,.28)');
+    gr.addColorStop(.55, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(40,20,10,.55)');
+    c.fillStyle = gr; c.fill();
+  }
+  function limb(c, pts, ws, skin, solid) { // membre en plusieurs segments
+    for (let i = 0; i < pts.length - 1; i++) {
+      capsule(c, ...pts[i], ...pts[i + 1], ws[i], ws[i + 1]);
+      if (solid) { c.fillStyle = '#000'; c.fill(); } else shade(c, ...pts[i], ...pts[i + 1], Math.max(ws[i], ws[i + 1]), skin);
+    }
+  }
+  function towel(cy, c1, c2) {
+    for (const [c, solid] of [[g, false], [gt, true]]) {
+      c.save(); c.translate(PW / 2, cy); c.rotate(cy < PH / 2 ? -.025 : .03);
+      c.fillStyle = solid ? '#000' : c1; c.fillRect(-275, -58, 550, 116);
+      if (!solid) {
+        c.fillStyle = c2; for (let i = -245; i < 275; i += 60) c.fillRect(i, -58, 24, 116);
+        c.fillStyle = 'rgba(255,255,255,.12)'; c.fillRect(-275, -58, 550, 10);
+      }
+      c.restore();
+    }
+  }
+
+  // Un corps allongé sur le dos, habillé. side = côté de l'autre (+1 : il est en dessous, -1 : elle est au-dessus)
+  function person(cy, o, side) {
+    const sk = o.skin, sw = o.shoulder;
+    const torso = [[X0 + 70, 9], [X0 + 82, sw], [X0 + 130, o.chest], [X0 + 185, o.waist], [X0 + 232, o.hips], [X0 + 262, o.hips - 4]];
+    const legs = s => [[X0 + 248, cy + s * o.leg], [X0 + 370, cy + s * (o.leg + 1)], [X0 + 466, cy + s * (o.leg + 3)]];
+    const armOut = [[X0 + 90, cy - side * (sw - 9)], [X0 + 195, cy - side * (sw + 7)], [X0 + 282, cy - side * (sw + 4)]];
+    // bras du côté de l'autre : il prend la main de l'autre, entre les deux serviettes
+    const armIn = [[X0 + 90, cy + side * (sw - 9)], [X0 + 190, cy + side * (sw + 12)], [X0 + 296, PH / 2 - side * 4]];
+    const handIn = [X0 + 306, PH / 2 - side * 4], handOut = [X0 + 293, cy - side * (sw + 4)];
+    return (c, solid) => {
+      const fill = x => { if (solid) { c.fillStyle = '#000'; c.fill(); } else x(); };
+      const cloth = (base) => fill(() => { c.fillStyle = base; c.fill(); });
+      // pieds nus (orteils vers le ciel : vus d'en haut, des ovales courts)
+      for (const s of [-1, 1]) {
+        c.beginPath(); c.ellipse(X0 + 482, cy + s * (o.leg + 6), 15, 8, s * .35, 0, 7);
+        fill(() => { const gr = c.createRadialGradient(X0 + 478, cy + s * (o.leg + 4), 2, X0 + 482, cy + s * (o.leg + 6), 15); gr.addColorStop(0, o.light); gr.addColorStop(1, sk); c.fillStyle = gr; c.fill(); });
+      }
+      // cheveux sous la tête
+      if (o.long) {
+        c.beginPath(); c.moveTo(X0 + 40, cy - 30);
+        c.bezierCurveTo(X0 - 10, cy - 62, X0 - 60, cy - 50, X0 - 52, cy - 8);
+        c.bezierCurveTo(X0 - 60, cy + 30, X0 - 20, cy + 64, X0 + 40, cy + 30); c.closePath();
+        fill(() => {
+          const gr = c.createRadialGradient(X0 + 10, cy - 10, 8, X0 - 5, cy, 62); gr.addColorStop(0, o.hair2); gr.addColorStop(1, o.hair); c.fillStyle = gr; c.fill();
+          c.strokeStyle = 'rgba(120,80,50,.35)'; c.lineWidth = 2;
+          for (let i = 0; i < 9; i++) { const a = (i / 8 - .5) * 2.2; c.beginPath(); c.moveTo(X0 + 18, cy + a * 10); c.quadraticCurveTo(X0 - 20, cy + a * 30, X0 - 44, cy + a * 26); c.stroke(); }
+        });
+      } else {
+        c.beginPath(); c.ellipse(X0 + 26, cy, 30, 27, 0, 0, 7); cloth(o.hair);
+      }
+      if (o.dress) {
+        // robe longue : du cou aux chevilles, elle s'étale un peu autour des jambes, avec des plis
+        const dress = [...torso.slice(0, 5), [X0 + 300, o.hips + 3], [X0 + 390, o.hips + 6], [X0 + 470, o.hips + 8]];
+        outline(c, cy, dress);
+        fill(() => {
+          c.fillStyle = o.suit; c.fill();
+          const gr = c.createLinearGradient(0, cy - o.hips - 8, 0, cy + o.hips + 8);
+          gr.addColorStop(0, 'rgba(40,10,20,.4)'); gr.addColorStop(.25, 'rgba(255,230,235,.25)'); gr.addColorStop(.6, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(40,10,20,.45)');
+          c.fillStyle = gr; c.fill();
+          c.save(); outline(c, cy, dress); c.clip();
+          for (let i = 0; i < 7; i++) { // plis, du bassin à l'ourlet
+            const y = cy + (i / 6 - .5) * 70; c.beginPath(); c.moveTo(X0 + 240, cy + (y - cy) * .4); c.quadraticCurveTo(X0 + 360, y + 4 * Math.sin(i * 2), X0 + 470, y);
+            c.strokeStyle = i % 2 ? 'rgba(60,10,25,.28)' : 'rgba(255,220,230,.22)'; c.lineWidth = 5; c.stroke();
+          }
+          c.fillStyle = 'rgba(60,10,25,.25)'; c.fillRect(X0 + 182, cy - 40, 6, 80); // la taille
+          c.restore();
+        });
+      } else {
+        // pantalon : deux jambes, ceinture
+        for (const s of [-1, 1]) { const L = legs(s); for (let i = 0; i < 2; i++) { capsule(c, ...L[i], ...L[i + 1], [22, 15, 12][i], [22, 15, 12][i + 1]); fill(() => shade(c, ...L[i], ...L[i + 1], 18, o.pants)); } }
+        c.beginPath(); c.rect(X0 + 228, cy - o.hips, 36, o.hips * 2); cloth(o.pants);
+        if (!solid) {
+          c.fillStyle = 'rgba(0,0,0,.18)'; c.fillRect(X0 + 262, cy - 2, 90, 4); // entrejambe
+          c.fillStyle = '#4a3020'; c.fillRect(X0 + 228, cy - o.hips, 8, o.hips * 2); // ceinture
+        }
+        // chemise : torse jusqu'aux hanches
+        outline(c, cy, [...torso.slice(0, 4), [X0 + 236, o.hips + 1]]);
+        fill(() => {
+          c.fillStyle = o.suit; c.fill();
+          const gr = c.createLinearGradient(0, cy - sw, 0, cy + sw);
+          gr.addColorStop(0, 'rgba(30,40,60,.35)'); gr.addColorStop(.28, 'rgba(255,255,255,.3)'); gr.addColorStop(.6, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(30,40,60,.4)');
+          c.fillStyle = gr; c.fill();
+          c.fillStyle = 'rgba(60,70,90,.35)'; c.fillRect(X0 + 84, cy - 1.5, 150, 3); // patte de boutonnage
+          c.fillStyle = 'rgba(60,70,90,.5)'; for (let x = X0 + 100; x < X0 + 230; x += 26) { c.beginPath(); c.arc(x, cy, 2.5, 0, 7); c.fill(); }
+          c.beginPath(); c.moveTo(X0 + 72, cy - 14); c.lineTo(X0 + 100, cy); c.lineTo(X0 + 72, cy + 14); c.strokeStyle = 'rgba(60,70,90,.45)'; c.lineWidth = 3; c.stroke(); // col
+        });
+      }
+      // bras : manches longues pour elle ; manches retroussées au coude pour lui
+      for (const A of [armOut, armIn]) for (let i = 0; i < 2; i++) {
+        capsule(c, ...A[i], ...A[i + 1], [10, 9, 7][i], [10, 9, 7][i + 1]);
+        const sleeve = o.dress || i === 0;
+        fill(() => shade(c, ...A[i], ...A[i + 1], 10, sleeve ? o.suit : sk));
+        if (!solid && !o.dress && i === 0) { capsule(c, A[1][0] - 10, A[1][1], A[1][0] + 4, A[1][1], 10, 10); c.fillStyle = o.suit; c.fill(); c.fillStyle = 'rgba(30,40,60,.25)'; c.fill(); } // revers de manche
+      }
+      for (const [hx, hy] of [handOut, handIn]) { c.beginPath(); c.ellipse(hx, hy, 11, 8, 0, 0, 7); fill(() => { c.fillStyle = o.light; c.fill(); }); }
+      // cou et visage
+      capsule(c, X0 + 52, cy, X0 + 76, cy, 9, 10); fill(() => shade(c, X0 + 64, cy - 10, X0 + 64, cy + 10, 0, sk));
+      c.beginPath(); c.ellipse(X0 + 36, cy, 27, 21, 0, 0, 7);
+      fill(() => { const gr = c.createRadialGradient(X0 + 34, cy - 7, 3, X0 + 36, cy, 28); gr.addColorStop(0, o.light); gr.addColorStop(.7, sk); gr.addColorStop(1, o.dark); c.fillStyle = gr; c.fill(); });
+      if (solid) return;
+      // détails : cheveux sur le front, lunettes de soleil ou yeux fermés
+      c.beginPath(); c.ellipse(X0 + 14, cy, 12, 19, 0, 0, 7); c.fillStyle = o.hair; c.fill();
+      if (o.glasses) { c.fillStyle = '#1a1a1e'; c.beginPath(); c.ellipse(X0 + 34, cy - 9, 6, 7, 0, 0, 7); c.ellipse(X0 + 34, cy + 9, 6, 7, 0, 0, 7); c.fill(); }
+      else {
+        c.strokeStyle = o.dark; c.lineWidth = 2; for (const s of [-1, 1]) { c.beginPath(); c.moveTo(X0 + 34, cy + s * 5); c.lineTo(X0 + 34, cy + s * 13); c.stroke(); }
+        c.fillStyle = '#b85a5a'; c.beginPath(); c.ellipse(X0 + 54, cy, 3, 6, 0, 0, 7); c.fill();
+      }
+    };
+  }
+  const her = { skin: '#dca67f', light: '#f2c9a4', dark: '#a8724e', hair: '#22130c', hair2: '#5a3522', long: true, dress: true, suit: '#c8506a', shoulder: 41, chest: 38, waist: 30, hips: 43, leg: 16 };
+  const him = { skin: '#c08a60', light: '#dcab82', dark: '#8a5a36', hair: '#1d130e', glasses: true, suit: '#f1eee8', pants: '#c3a57c', shoulder: 50, chest: 45, waist: 40, hips: 41, leg: 17 };
+  towel(PH / 2 - 62, '#f4ede2', '#5aa7a0'); // sa serviette à elle, côté mer
+  towel(PH / 2 + 62, '#3e7fb3', '#eef3f6'); // la sienne
+  const P = [person(PH / 2 - 62, her, 1), person(PH / 2 + 62, him, -1)];
+  for (const p of P) p(gs, true);
+  // ombre portée (soleil en haut à gauche) : sur les serviettes, et sur le sable autour
+  const sh = document.createElement('canvas'); sh.width = PW; sh.height = PH; const gh = sh.getContext('2d');
+  gh.filter = 'blur(6px)'; gh.globalAlpha = .45; gh.drawImage(sil, 7, 9); gh.globalAlpha = .3; gh.drawImage(tw, 4, 6);
+  g.save(); g.globalCompositeOperation = 'source-atop'; g.filter = 'blur(6px)'; g.globalAlpha = .4; g.drawImage(sil, 7, 9); g.restore();
+  for (const p of P) p(g, false);
+  if (qs.has('raw')) window.RAW = cvs;
+  return { img: g.getImageData(0, 0, PW, PH).data, shadow: gh.getImageData(0, 0, PW, PH).data };
+}
+
+// Le couple est lu sur une grille deux fois plus fine que la plage : plus de détails.
+const SUB = 2;
+function buildCouple() {
+  const { img, shadow } = drawCouple();
+  const yMax = rows * ch / W, sMid = SX * .5 + SY * yMax * .5;
+  OCC = new Uint8Array(cols * rows); SHD = new Float32Array(cols * rows);
+  const sC = sMid + .64, yC = (sC - .5 * SX) / SY, uC = .5 * SY - yC * SX; // au milieu de l'écran, loin de l'eau
+  const u0 = uC - PU / 2, s0 = sC - PS / 2;
+  const groups = new Map(), C2 = cols * SUB, R2 = rows * SUB, SH = new Float32Array(cols * rows), N = new Uint8Array(cols * rows);
+  for (let r = 0; r < R2; r++) for (let c = 0; c < C2; c++) {
+    let R = 0, G = 0, Bl = 0, A = 0, S = 0, n = 0;
+    for (let dy = -.25; dy < .3; dy += .5) for (let dx = -.25; dx < .3; dx += .5) {
+      const x = (c + .5 + dx) / C2, y = (r + .5 + dy) * ch / SUB / W, u = x * SY - y * SX, s = x * SX + y * SY;
+      const px = ((u - u0) / PU * PW) | 0, py = ((s - s0) / PS * PH) | 0; n++;
+      if (px < 0 || px >= PW || py < 0 || py >= PH) continue;
+      const i = (py * PW + px) * 4, a = img[i + 3] / 255;
+      R += img[i] * a; G += img[i + 1] * a; Bl += img[i + 2] * a; A += a; S += shadow[i + 3] / 255;
+    }
+    const k = ((r / SUB) | 0) * cols + ((c / SUB) | 0);
+    SH[k] += S / n; N[k]++;
+    if (A / n < .5) continue;
+    R /= A; G /= A; Bl /= A;
+    const lum = (.3 * R + .59 * G + .11 * Bl) / 255;
+    const ci = Math.max(4, Math.min(CRAMP.length - 1, Math.round(3.5 + lum * 5)));
+    // éclairci : sur fond noir, les teintes sombres (cheveux) disparaîtraient
+    const q = v => Math.min(255, Math.round(255 * Math.pow(v / 255, .75) * 1.12 / 6) * 6), col = `rgb(${q(R)},${q(G)},${q(Bl)})`;
+    if (!groups.has(col)) groups.set(col, []);
+    groups.get(col).push(c, r, ci); OCC[k] = 1;
+  }
+  for (let k = 0; k < SHD.length; k++) SHD[k] = N[k] ? Math.min(.8, SH[k] / N[k] * 1.4) : 0;
+  COUPLE = [...groups];
+}
+function drawCoupleCells() {
+  const f = ctx.font; ctx.font = `700 ${ch / SUB * .95}px "JetBrains Mono",ui-monospace,monospace`;
+  for (const [col, a] of COUPLE) { ctx.fillStyle = col; for (let i = 0; i < a.length; i += 3) ctx.fillText(CRAMP[a[i + 2]], a[i] * cw / SUB, a[i + 1] * ch / SUB); }
+  ctx.font = f;
+}
+
 function setup() {
   buildMask();
   const dpr = Math.min(devicePixelRatio || 1, 2);
   W = cv.width = Math.round(innerWidth * dpr); H = cv.height = Math.round(innerHeight * dpr);
   cols = COLS; cw = W / cols; ch = cw / ASP; rows = Math.floor(H / ch);
   ctx.font = `600 ${ch * .92}px "JetBrains Mono",ui-monospace,monospace`; ctx.textBaseline = 'top';
+  buildCouple();
 }
 function palette() {
-  const P = PALS[pal], out = { foam: [], sea: [], shal: [], sand: [], wet: [], txt: [] };
+  const P = PALS.gold, out = { foam: [], sea: [], shal: [], sand: [], wet: [], txt: [] };
   for (let i = 0; i < LV; i++) {
     const k = i / (LV - 1);
     out.foam.push(`rgb(${P.foamA.map((v, j) => Math.round(v + (P.foamB[j] - v) * k))})`);
@@ -65,7 +262,6 @@ function palette() {
   return out;
 }
 let PAL = palette();
-window.Moment?.get().then(m => { if (m.isNight) { pal = 'moon'; PAL = palette(); } });
 
 function surge(p) { return p < .38 ? .5 - .5 * Math.cos(Math.PI * p / .38) : 1 - sm(0, 1, (p - .38) / .62); }
 function draw(t) {
@@ -79,6 +275,7 @@ function draw(t) {
   for (let r = 0; r < rows; r++) {
     const y = (r + .5) * ch / W;
     for (let c = 0; c < cols; c++) {
+      if (OCC[r * cols + c]) continue; // le couple, dessiné à part
       const x = (c + .5) / cols;
       const s = x * SX + y * SY + (hash(c + 7, r + 3) - .5) * .012, u = x * SY - y * SX;
       const shape = .11 * (fbm(u * 2.6 + co, 1.3) - .5) + .05 * (fbm(u * 7 + co, t * .12) - .5);
@@ -124,9 +321,9 @@ function draw(t) {
             const rip = .5 + .5 * Math.sin((s * 90 + fbm(u * 4, s * 4) * 9));
             const dune = fbm(x * 2.2 + 11, y * 2.2 + 4), grain = fbm(x * 30, y * 30);
             if (g < .18 + .22 * (1 - rip)) continue;
-            I = .42 + .4 * rip * grain + .3 * dune;
+            I = (.42 + .4 * rip * grain + .3 * dune) * (1 - SHD[r * cols + c]);
             const tw = hash(c, r + ((t * 3) | 0) * 131);
-            if (g > .992 || tw > .997) I = 1;
+            if ((g > .992 || tw > .997) && !SHD[r * cols + c]) I = 1;
             kind = 'sand';
           }
         }
@@ -143,6 +340,8 @@ function draw(t) {
     const ramp = kind === 'sand' || kind === 'wet' ? SRAMP : RAMP;
     for (let i = 0; i < a.length; i += 3) ctx.fillText(ramp[a[i + 2]], a[i] * cw, a[i + 1] * ch);
   }
+  drawCoupleCells();
+  if (window.RAW) ctx.drawImage(RAW, 0, 0, W, W * PH / PW);
 }
 const still = qs.has('still') || matchMedia('(prefers-reduced-motion: reduce)').matches;
 function loop(now) {
