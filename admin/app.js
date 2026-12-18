@@ -424,7 +424,7 @@ function renderMore() {
     row({ lead: icoBox('clock', 'purple'), title: 'Voir son site à une date', act: 'siteat' }),
   ]);
   const place = S.f.moment?.data?.place;
-  h += list([row({ lead: icoBox('pin', 'green'), title: 'Sa ville', trail: `<span class="row-trail">${esc(place?.name || 'Paris')}</span>`, act: 'city' })]);
+  h += list([row({ lead: icoBox('pin', 'green'), title: 'Sa ville', trail: `<span class="row-trail">${esc(place?.name || 'Toulouse')}</span>`, act: 'city' })]);
   h += '<p class="footnote">Pour la météo et le soleil dans les œuvres qui réagissent au moment.</p>';
   h += head('Notifications');
   h += list([row({ tag: 'div', lead: icoBox('flask', 'orange'), title: 'Mode test', chev: false, trail: `<button class="switch" role="switch" aria-checked="${testMode()}" data-act="testmode" aria-label="Mode test"></button>` })]);

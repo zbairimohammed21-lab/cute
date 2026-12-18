@@ -11,7 +11,7 @@
 //   m.day        date importante d'aujourd'hui { title, date } ou null      m.is('anniv')  le titre du jour contient « anniv »
 //   m.place      { name, lat, lon }
 //
-// Réglages (moment.json, écrit par l'Atelier) : sa ville, les dates importantes.
+// Réglages (moment.json, écrit par l'Atelier) : sa ville (Toulouse par défaut), les dates importantes.
 // Tests : ajouter à l'URL de l'œuvre ou de fleurs.html  ?phase=nuit  &sky=neige  &day=Anniversaire  &at=2026-12-24T21:00
 (() => {
   const BASE = new URL('.', document.currentScript?.src || location.href).href;
@@ -19,7 +19,7 @@
   try { if (parent !== window) for (const [k, v] of new URLSearchParams(parent.location.search)) if (!params.has(k)) params.set(k, v); } catch (_) {}
   const AT = params.get('at'), t0 = Date.now(), atMs = AT ? new Date(AT).getTime() : null;
   const now = () => new Date(atMs ? atMs + (Date.now() - t0) : Date.now());
-  const DEFAULT_PLACE = { name: 'Paris', lat: 48.8566, lon: 2.3522 };
+  const DEFAULT_PLACE = { name: 'Toulouse', lat: 43.6043, lon: 1.4437 };
 
   // ---- soleil (algorithme de SunCalc, V. Agafonkin, BSD) ----
   const rad = Math.PI / 180, dayMs = 864e5, J1970 = 2440588, J2000 = 2451545, e = rad * 23.4397;
