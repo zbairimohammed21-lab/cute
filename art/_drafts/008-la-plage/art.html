@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<!-- La plage : une plage vue d'en haut, en caractères. Les vagues montent et se retirent ;
+     après la première vague, « love u rihab » apparaît dans le sable mouillé.
+     Moment : clair de lune la nuit, lumière dorée le reste du temps.
+     Tests : ?skip (message déjà écrit), ?t=13 (horloge en secondes), ?still (image figée), ?cols=120, ?phase=nuit -->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@800&family=JetBrains+Mono:wght@600&display=swap" rel="stylesheet">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
+  canvas { display: block; width: 100%; height: 100%; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script src="../../../moment.js"></script>
+<script>
+{
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const qs = new URLSearchParams(location.search);
+
+const SX = .55, SY = .835; // orientation du rivage : mer en haut, plage en bas, message presque à plat
+const COLS = +qs.get('cols') || 100; // densité : colonnes de caractères sur la largeur du téléphone
+const RAMP = [...' .:~+ox0O8@'], SRAMP = [...' ..::\'*o'], NS = SRAMP.length - 1, NR = RAMP.length - 1, ASP = .6, CYCLE = 14, LV = 16;
+const PALS = {
+  gold: { foamA: [90,200,195], foamB: [245,250,248], sea: [25,95,120], shal: [60,190,180], sand: [240,185,95], wet: [120,95,70], txt: [255,232,190] },
+  moon: { foamA: [100,150,230], foamB: [235,242,255], sea: [30,55,115], shal: [70,120,200], sand: [165,175,200], wet: [80,90,120], txt: [235,240,255] }
+};
+let W, H, cols, rows, cw, ch, tSim = qs.has('t') ? +qs.get('t') : qs.has('skip') ? CYCLE * .75 : 0, lastNow = 0, lastDraw = 0, pal = 'gold';
+
+function hash(i, j) { let h = Math.imul(i | 0, 374761393) + Math.imul(j | 0, 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
+function vn(x, y) {
+  const xi = Math.floor(x), yi = Math.floor(y); let fx = x - xi, fy = y - yi; fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy);
+  const a = hash(xi, yi), b = hash(xi + 1, yi), c = hash(xi, yi + 1), d = hash(xi + 1, yi + 1); return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
+}
+function fbm(x, y) { return (vn(x, y) * .5 + vn(x * 2.03 + 17, y * 2.03 + 9) * .25 + vn(x * 4.1 + 31, y * 4.1 + 5) * .125) / .875; }
+const sm = (a, b, x) => { x = Math.max(0, Math.min(1, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
+
+// Le message, dessiné une fois dans un masque puis lu case par case
+const LINES = ['love u', 'rihab'], MW = 800, MH = 520, LU = 1.0, LS = .44; let MASK = null; // deux lignes : plus grand, donc lisible en caractères
+function buildMask() {
+  const m = document.createElement('canvas'); m.width = MW; m.height = MH; const g = m.getContext('2d');
+  g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  let fs = 200; g.font = `800 ${fs}px Figtree,"Arial Black",sans-serif`;
+  const tw = Math.max(...LINES.map(l => g.measureText(l).width)); fs = Math.min(fs * MW * .92 / tw, MH * .48); g.font = `800 ${fs}px Figtree,"Arial Black",sans-serif`;
+  LINES.forEach((l, i) => g.fillText(l, MW / 2, MH / 2 + (i - .5) * fs * 1.02));
+  const d = g.getImageData(0, 0, MW, MH).data; MASK = new Uint8Array(MW * MH); for (let i = 0; i < MW * MH; i++) MASK[i] = d[i * 4 + 3];
+}
+function setup() {
+  buildMask();
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  W = cv.width = Math.round(innerWidth * dpr); H = cv.height = Math.round(innerHeight * dpr);
+  cols = COLS; cw = W / cols; ch = cw / ASP; rows = Math.floor(H / ch);
+  ctx.font = `600 ${ch * .92}px "JetBrains Mono",ui-monospace,monospace`; ctx.textBaseline = 'top';
+}
+function palette() {
+  const P = PALS[pal], out = { foam: [], sea: [], shal: [], sand: [], wet: [], txt: [] };
+  for (let i = 0; i < LV; i++) {
+    const k = i / (LV - 1);
+    out.foam.push(`rgb(${P.foamA.map((v, j) => Math.round(v + (P.foamB[j] - v) * k))})`);
+    for (const n of ['sea', 'shal', 'sand', 'wet', 'txt']) out[n].push(`rgb(${P[n].map(v => Math.min(255, Math.round(v * (.35 + .95 * k))))})`);
+  }
+  return out;
+}
+let PAL = palette();
+window.Moment?.get().then(m => { if (m.isNight) { pal = 'moon'; PAL = palette(); } });
+
+function surge(p) { return p < .38 ? .5 - .5 * Math.cos(Math.PI * p / .38) : 1 - sm(0, 1, (p - .38) / .62); }
+function draw(t) {
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+  const p = (t % CYCLE) / CYCLE, sg = surge(p), rec = p < .38 ? 0 : (p - .38) / .62;
+  const rising = p < .38 ? Math.sin(Math.PI * p / .38) : 0;
+  const yMax = rows * ch / W, sMid = SX * .5 + SY * yMax * .5; // le rivage passe par le centre de l'écran
+  const B = {}; for (const n of ['sand', 'wet', 'txt', 'sea', 'shal', 'foam']) B[n] = Array.from({ length: LV }, () => []);
+  const tS0 = sMid - .15, tU0 = SY * .5 - SX * yMax * .5 - LU / 2, written = t >= CYCLE * .38;
+  const co = t / CYCLE * 1.7; // dérive continue, pas de saut entre deux cycles
+  for (let r = 0; r < rows; r++) {
+    const y = (r + .5) * ch / W;
+    for (let c = 0; c < cols; c++) {
+      const x = (c + .5) / cols;
+      const s = x * SX + y * SY + (hash(c + 7, r + 3) - .5) * .012, u = x * SY - y * SX;
+      const shape = .11 * (fbm(u * 2.6 + co, 1.3) - .5) + .05 * (fbm(u * 7 + co, t * .12) - .5);
+      const edge = sMid - .2 + .5 * sg + shape, peak = sMid + .34 + shape;
+      const d = edge - s; let I = 0, kind;
+      if (d > 0) {
+        // la mer : écume, crêtes, sillage, reflets
+        let w = .05 + .09 * fbm(u * 5 + co, t * .15); w *= 1 + rising * 1.1;
+        const lace = fbm(u * 11 + t * .08, s * 11 - t * .45), blob = fbm(u * 6 - t * .05, s * 6 + t * .2);
+        const holes = sm(.3, .58, lace) * (.55 + .45 * sm(.2, .5, blob));
+        let foam = d < w ? Math.pow(1 - d / w, .5) * (.15 + 1.05 * holes) : 0;
+        if (d < w * .12) foam = Math.max(foam, .8 + .2 * hash(c, r + 9));
+        const ph = d * 20 + t * 2.4 + 3 * fbm(u * 2 + co, t * .1);
+        const cr = Math.max(0, (Math.sin(ph) - .8) / .2) * sm(.42, .66, fbm(u * 7 + t * .2, d * 7 + t * .4)) * Math.max(0, 1 - d * 1.4);
+        const wake = d < w * 4 ? sm(.5, .72, fbm(u * 14 - t * .1, s * 14 + t * .3)) * (1 - d / (w * 4)) * .75 : 0;
+        const caus = fbm(x * 9 + t * .07, y * 9 - t * .11), caus2 = fbm(x * 17 - t * .09, y * 17 + t * .05);
+        const depth = sm(0, .32, d);
+        const shim = (Math.abs(caus - caus2) < .06 ? .25 : 0) * (1 - depth);
+        const base = (.1 + .32 * caus * caus * 1.6) * (1 - .55 * depth) + shim;
+        const fo = Math.max(foam, cr * .8, wake);
+        if (fo > base * .9) { I = Math.min(1, fo * 1.15); kind = 'foam'; } else { I = base; kind = depth < .55 ? 'shal' : 'sea'; }
+      } else {
+        const wash = s < peak, sd = -d;
+        let res = 0;
+        if (wash && rec > 0) res = sm(.5, .68, fbm(u * 14 + co, s * 14)) * (1 - sm(0, 1, rec)) * sm(0, .03, sd) * (1 - sm(.5, 1, (s - edge) / (peak - edge + 1e-4)));
+        let tm = 0;
+        if (written && wash) {
+          const s0 = x * SX + y * SY, mx = ((u - tU0) / LU * MW) | 0, my = ((s0 - tS0) / LS * MH) | 0;
+          if (mx >= 0 && mx < MW && my >= 0 && my < MH) tm = MASK[my * MW + mx] / 255;
+        }
+        if (tm > .35 && res < .5) { I = .62 + .38 * tm * (.75 + .25 * hash(c, r + 5)); kind = 'txt'; }
+        else if (res > .12) { I = res; kind = 'foam'; }
+        else {
+          const g = hash(c, r);
+          const wetness = (wash && written) ? 1 - sm(0, .12, sd) * .6 : 0;
+          if (wetness > .25) {
+            // sable mouillé : plus sombre, quelques reflets du ciel
+            if (g < .35) continue;
+            const gl = (fbm(u * 20, s * 40) > .76 && g > .86) ? .35 : 0;
+            I = .4 + .35 * fbm(x * 24, y * 24) + gl; kind = gl ? 'shal' : 'wet';
+          } else {
+            // sable sec : rides du vent, grain, dunes, grains qui scintillent
+            const rip = .5 + .5 * Math.sin((s * 90 + fbm(u * 4, s * 4) * 9));
+            const dune = fbm(x * 2.2 + 11, y * 2.2 + 4), grain = fbm(x * 30, y * 30);
+            if (g < .18 + .22 * (1 - rip)) continue;
+            I = .42 + .4 * rip * grain + .3 * dune;
+            const tw = hash(c, r + ((t * 3) | 0) * 131);
+            if (g > .992 || tw > .997) I = 1;
+            kind = 'sand';
+          }
+        }
+      }
+      const sandy = kind === 'sand' || kind === 'wet', NN = sandy ? NS : NR;
+      let k = Math.round(Math.min(1, I) * NN + (hash(c * 3 + ((t * 8) | 0), r) - .5) * .6);
+      if (k < 1) continue; if (k > NN) k = NN;
+      B[kind][Math.min(LV - 1, Math.round(Math.min(1, I) * (LV - 1)))].push(c, r, k);
+    }
+  }
+  for (const kind in B) for (let lv = 0; lv < LV; lv++) {
+    const a = B[kind][lv]; if (!a.length) continue;
+    ctx.fillStyle = PAL[kind][lv];
+    const ramp = kind === 'sand' || kind === 'wet' ? SRAMP : RAMP;
+    for (let i = 0; i < a.length; i += 3) ctx.fillText(ramp[a[i + 2]], a[i] * cw, a[i + 1] * ch);
+  }
+}
+const still = qs.has('still') || matchMedia('(prefers-reduced-motion: reduce)').matches;
+function loop(now) {
+  requestAnimationFrame(loop);
+  const dt = Math.min(.1, (now - lastNow) / 1000); lastNow = now;
+  tSim += still ? 0 : dt;
+  if (now - lastDraw < 33) return; lastDraw = now;
+  draw(still && !qs.has('t') ? CYCLE * .7 : tSim);
+}
+addEventListener('resize', () => { clearTimeout(window._r); window._r = setTimeout(setup, 150); });
+setup(); requestAnimationFrame(loop);
+document.fonts && document.fonts.ready.then(setup);
+}
+</script>
+</body>
+</html>
