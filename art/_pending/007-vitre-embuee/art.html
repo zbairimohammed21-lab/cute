@@ -184,7 +184,7 @@ function frame() {
   // composition : ville nette + buée floue par-dessus
   drawScene(blu, B, t);
   tmp.globalCompositeOperation = 'copy'; tmp.drawImage(faC, 0, 0);
-  tmp.globalCompositeOperation = 'destination-out'; tmp.globalAlpha = 0.68; tmp.drawImage(msgC, 0, 0);
+  tmp.globalCompositeOperation = 'destination-out'; tmp.globalAlpha = 0.8; tmp.drawImage(msgC, 0, 0);
   tmp.globalAlpha = 1; tmp.globalCompositeOperation = 'source-over';
   fog.globalCompositeOperation = 'source-over'; fog.clearRect(0, 0, W, H);
   mid.drawImage(bluC, 0, 0, midC.width, midC.height);
@@ -254,12 +254,12 @@ cv.addEventListener('pointerdown', e => {
   else lastTap = { x, y, t };
   if (!touched) touchedAt = t;
   touched = true; down = true; last = [x, y];
-  clearLine([last], 30, 0.55);
+  clearLine([last], 30);
 });
 cv.addEventListener('pointermove', e => {
   if (!down) return;
   const p = [e.clientX, e.clientY];
-  clearLine([last, p], 30, 0.55);
+  clearLine([last, p], 30);
   run += Math.hypot(p[0] - last[0], p[1] - last[1]);
   if (run > 380) { run = 0; slides.push({ x: p[0], y: p[1] + 12, r: 3 + Math.random() * 1.5, v: 0, stuck: 0.4, ph: Math.random() * 6 }); }
   last = p;
