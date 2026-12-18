@@ -24,13 +24,18 @@ UI text and code comments are in French; the personal messages are in Moroccan d
   Message choice: manual input > `push/planned.json` (`{"YYYY-MM-DD": "..."}`, UTC date) > "nouvelle surprise" if a piece appears today > `push/messages.json` rotation.
 
 ## Atelier (owner's app)
-`admin/` → https://zbairimohammed21-lab.github.io/cute/admin/ : separate PWA ("Atelier") installed on the **owner's** phone only, never linked from her site.
+`admin/` → https://zbairimohammed21-lab.github.io/cute/admin/ : separate iOS-style PWA ("Atelier") on the **owner's** phone only, never linked from her site.
+No dependencies. Design follows the apple-design skill (dickwu/apple-design-skill): system tokens, light/dark, rose accent (contrast ≥ 4.5:1),
+glass only on floating bars, sheets, 44 px targets, reduced-motion. Icons: Lucide paths inline.
 Talks to the GitHub API with a fine-grained token (repo cute, Contents + Actions read/write) kept in the phone's localStorage.
-- Œuvres: current / upcoming (same date logic as `art.mjs plan()`) / drafts / archive; full-screen preview; change date (edits `meta.json`);
-  queue/unqueue via `.github/workflows/atelier.yml`; "Maintenant" = `daily.yml` publier --now (earliest-dated pending piece).
-- Notifs: send now (`daily.yml` notifier + message), edit `push/planned.json` and `push/messages.json`.
-- Plus: her site now or at a date (`fleurs.html?at=`), recent Actions runs, token.
-- `admin/sw.js` (scope admin/) serves `admin/view/<repo path>` from the GitHub API so drafts/pending render same-origin. Bump `CACHE` when shell files change.
+- Œuvres: next surprise + countdown, upcoming (same logic as `art.mjs plan()`) / drafts / archive, preview, date (`meta.json`),
+  queue/unqueue via `.github/workflows/atelier.yml`, "Publier maintenant" = `daily.yml` publier --now (earliest-dated pending piece).
+- Calendrier: pieces, planned notifications, important dates (`_atelier/dates.json`: `{id,title,date,yearly,remind}`).
+- Notifs: send now (`daily.yml` notifier), `push/planned.json` (key `YYYY-MM-DD` = morning, `YYYY-MM-DDTHH:MM` = exact time), `push/messages.json`.
+- Carnet: ideas (`_atelier/carnet.json`). Réglages: owner alerts (`_atelier/owner.json` = push subscription), timezone (`push/config.json`), activity.
+- `admin/sw.js` (scope admin/): serves `admin/view/<repo path>` from the GitHub API so drafts/pending render same-origin; owner push. Bump `CACHE` when shell files change.
+- Exact-time notifications: `.github/workflows/precise.yml` every 30 min → `push/precise.mjs` claims due items in `push/sent.json`, sleeps to the minute, sends.
+- Owner alerts: `push/owner.mjs` in the 07:00 UTC run (no piece in the next 3 days, important-date reminders). Uses `node tools/art.mjs upcoming`.
 - Locally open `/admin/index.html` (the preview server has no directory index).
 
 ## Testing

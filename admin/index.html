@@ -4,7 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
-<meta name="theme-color" content="#15131f">
+<meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Atelier</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
@@ -12,56 +15,53 @@
 <link rel="stylesheet" href="admin.css">
 </head>
 <body>
-<header>
-  <h1 id="head">Atelier</h1>
-  <button id="refresh" class="icon" aria-label="Actualiser">↻</button>
-</header>
+<header class="navbar" id="navbar"><span class="nav-title" id="navTitle"></span>
+  <button class="nav-btn" id="refresh" aria-label="Actualiser"></button></header>
+<div id="ptr" aria-hidden="true"></div>
 
-<main>
-  <section id="tab-art" class="tab"></section>
-  <section id="tab-push" class="tab" hidden></section>
-  <section id="tab-more" class="tab" hidden></section>
+<main id="main">
+  <section class="screen" data-screen="art"></section>
+  <section class="screen" data-screen="cal" hidden></section>
+  <section class="screen" data-screen="push" hidden></section>
+  <section class="screen" data-screen="ideas" hidden></section>
+  <section class="screen" data-screen="more" hidden></section>
 </main>
 
-<nav id="tabs">
-  <button data-tab="art" class="on"><b>🎨</b><span>Œuvres</span></button>
-  <button data-tab="push"><b>🔔</b><span>Notifs</span></button>
-  <button data-tab="more"><b>⚙️</b><span>Plus</span></button>
-</nav>
+<nav class="tabbar glass" id="tabbar" aria-label="Sections"><span class="tab-pill" id="tabPill"></span></nav>
 
 <div id="viewer" hidden>
   <div id="vbody"></div>
-  <div id="vbar">
-    <button id="vclose" class="icon" aria-label="Fermer">✕</button>
+  <div class="vbar glass" id="vbar">
+    <button id="vclose" aria-label="Fermer l'aperçu"></button>
     <span id="vtitle"></span>
-    <button id="vskip">⏭ sans intro</button>
-    <button id="vreload" class="icon" aria-label="Relancer">↻</button>
+    <button id="vskip" aria-label="Sauter l'intro"></button>
+    <button id="vreload" aria-label="Relancer l'œuvre"></button>
   </div>
 </div>
 
 <div id="login" hidden>
-  <div class="card">
-    <h2>Connexion</h2>
-    <p>L'Atelier parle à GitHub avec <b>ton</b> jeton d'accès. Il reste uniquement sur ce téléphone.</p>
-    <details>
-      <summary>Créer le jeton (une seule fois)</summary>
+  <div class="login-inner">
+    <img class="app-icon" src="icon.svg" alt="">
+    <h1>Atelier</h1>
+    <p class="lead">Ses œuvres, ses notifications, tes idées : tout se prépare ici, en secret.</p>
+    <details class="steps">
+      <summary>Créer ton jeton GitHub <span class="chev" id="loginChev"></span></summary>
       <ol>
-        <li>github.com → photo de profil → <b>Settings</b> → <b>Developer settings</b> → <b>Personal access tokens</b> → <b>Fine-grained tokens</b> → <b>Generate new token</b>.</li>
-        <li>Nom : <i>Atelier</i>. Expiration : 1 an.</li>
-        <li><b>Repository access</b> : <i>Only select repositories</i> → <b>cute</b>.</li>
-        <li><b>Permissions</b> → Repository : <b>Contents</b> = Read and write, <b>Actions</b> = Read and write.</li>
-        <li>Generate → copie le jeton (github_pat_…) et colle-le ici.</li>
+        <li>github.com → ta photo → <b>Settings</b> → <b>Developer settings</b> → <b>Personal access tokens</b> → <b>Fine-grained tokens</b> → <b>Generate new token</b>.</li>
+        <li>Nom : <b>Atelier</b>. Expiration : 1 an.</li>
+        <li><b>Repository access</b> → <b>Only select repositories</b> → <b>cute</b>.</li>
+        <li><b>Permissions</b> → <b>Contents</b> : Read and write. <b>Actions</b> : Read and write.</li>
+        <li><b>Generate token</b>, copie-le (github_pat_…) et colle-le ci-dessous.</li>
       </ol>
     </details>
-    <input id="tok" type="password" placeholder="github_pat_…" autocomplete="off">
-    <button id="tokok" class="main">Se connecter</button>
-    <p id="tokerr" class="err"></p>
+    <input class="field" id="tok" type="password" placeholder="github_pat_…" autocomplete="off" aria-label="Jeton GitHub">
+    <p class="form-error" id="tokerr" role="alert"></p>
+    <button class="btn btn--prominent btn--block" id="tokok">Se connecter</button>
+    <p class="footnote" style="margin-top:14px">Le jeton reste uniquement sur ce téléphone.</p>
   </div>
 </div>
 
-<dialog id="dlg"><form method="dialog"><h3 id="dlgt"></h3><div id="dlgb"></div><menu><button value="">Annuler</button><button value="ok" class="main" id="dlgok">OK</button></menu></form></dialog>
-<div id="toast"></div>
-
+<div id="hud" class="glass" role="status" aria-live="polite"></div>
 <script src="app.js"></script>
 </body>
 </html>

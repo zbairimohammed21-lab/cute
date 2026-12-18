@@ -1,0 +1,38 @@
+name: Notifications à l'heure
+
+# Toutes les 30 min : envoie à la minute près les messages "AAAA-MM-JJTHH:MM" de push/planned.json
+# (voir push/precise.mjs). Ne fait presque rien quand aucun message n'approche.
+on:
+  schedule:
+    - cron: '7,37 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: precise
+  cancel-in-progress: false
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - id: check
+        run: echo "due=$(node push/precise.mjs --check)" >> "$GITHUB_OUTPUT"
+      - if: steps.check.outputs.due == 'yes'
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - if: steps.check.outputs.due == 'yes'
+        run: |
+          npm install --no-save web-push@4
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          node push/precise.mjs
+        env:
+          VAPID_PUBLIC: ${{ secrets.VAPID_PUBLIC }}
+          VAPID_PRIVATE: ${{ secrets.VAPID_PRIVATE }}
+          PUSH_SUBSCRIPTION: ${{ secrets.PUSH_SUBSCRIPTION }}

@@ -8,6 +8,7 @@
 //   node tools/art.mjs preview [port]       serveur local d'aperçu (adresses affichées au lancement)
 //   node tools/art.mjs publish [--now]      file → en ligne pour les œuvres prévues d'ici demain (GitHub Actions, le soir)
 //   node tools/art.mjs is-new-today         affiche "yes" si une œuvre apparaît aujourd'hui (pour la notification)
+//   node tools/art.mjs upcoming             JSON des apparitions (en ligne + file), pour les alertes de l'Atelier
 //
 // Dossiers :
 //   art/_drafts/<NNN-nom>/    brouillons : jamais publiés automatiquement
@@ -138,6 +139,10 @@ else if (cmd === 'publish') {
   live.sort((a, b) => a.showAt < b.showAt ? -1 : 1);
   writeJSON(LIVE_INDEX, live);
   out(due.map(x => x.id).join(' '));
+}
+
+else if (cmd === 'upcoming') {   // JSON : toutes les apparitions connues (en ligne + file), pour les alertes de l'Atelier
+  console.log(JSON.stringify([...liveIndex(), ...plan()].map(x => ({ id: x.id, title: x.title, showAt: x.showAt }))));
 }
 
 else if (cmd === 'is-new-today') {

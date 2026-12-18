@@ -64,3 +64,10 @@ jobs:
           PUSH_SUBSCRIPTION: ${{ secrets.PUSH_SUBSCRIPTION }}
           MESSAGE: ${{ inputs.message }}
           NEW_ART: ${{ steps.art.outputs.new }}
+      - name: Alertes du propriétaire (Atelier)
+        if: github.event.schedule == '0 7 * * *'
+        continue-on-error: true
+        run: node push/owner.mjs
+        env:
+          VAPID_PUBLIC: ${{ secrets.VAPID_PUBLIC }}
+          VAPID_PRIVATE: ${{ secrets.VAPID_PRIVATE }}

@@ -2,7 +2,7 @@
 // view/<chemin du dépôt> → sert le fichier tel qu'il est sur GitHub (brouillons et file d'attente compris,
 // que GitHub Pages ne publie pas), avec le bon type, depuis la même origine : les œuvres s'affichent
 // comme sur son site (images, polices, canvas…).
-const CACHE = 'atelier-v1';
+const CACHE = 'atelier-v2';
 const SHELL = ['./', 'index.html', 'admin.css', 'app.js', 'manifest.webmanifest', 'icon.svg'];
 const TYPES = { html: 'text/html', js: 'text/javascript', mjs: 'text/javascript', css: 'text/css', json: 'application/json', svg: 'image/svg+xml', txt: 'text/plain', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', woff2: 'font/woff2', woff: 'font/woff', ttf: 'font/ttf', mp3: 'audio/mpeg', ogg: 'audio/ogg', mp4: 'video/mp4', webm: 'video/webm' };
 
@@ -35,4 +35,17 @@ self.addEventListener('fetch', e => {
     if (r.ok) { const copy = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); }
     return r;
   }).catch(() => caches.match(e.request, { ignoreSearch: true })));
+});
+
+// ---- Alertes du propriétaire (push/owner.mjs) ----
+self.addEventListener('push', e => {
+  let d = {}; try { d = e.data ? e.data.json() : {}; } catch (_) {}
+  e.waitUntil(self.registration.showNotification(d.title || 'Atelier', { body: d.body || '', icon: 'icon.svg', badge: 'icon.svg', tag: 'atelier', data: { url: d.url || self.registration.scope } }));
+});
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
+    const c = list.find(w => w.url.startsWith(self.registration.scope));
+    return c ? c.focus() : self.clients.openWindow(e.notification.data?.url || self.registration.scope);
+  }));
 });
