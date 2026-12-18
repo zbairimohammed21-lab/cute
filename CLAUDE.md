@@ -38,6 +38,12 @@ Talks to the GitHub API with a fine-grained token (repo cute, Contents + Actions
 - Test mode: `push/config.json` `"test": true` (switch in Réglages) → `push/target.mjs` sends all her notifications (send.mjs, precise.mjs) to the owner's subscription `_atelier/owner.json` instead of `PUSH_SUBSCRIPTION`, title prefixed 🧪.
 - "Son site à une date": `admin/view/fleurs.html?at=…&plan=<base64 JSON [{id,type,showAt,dir:'_pending'}]>`; `stage.js` merges `plan` into the live list (served via the Atelier SW, which blanks `push.js`).
 - Icon shortcuts (manifest `shortcuts`): `?do=idea`, `?do=notif`.
+- Undo (Gmail style): deletions (notif, daily message, date, idea) and queue/unqueue apply locally at once and are sent to GitHub after 5 s (`withUndo` / `undoSave`; `save()` flushes a pending one first; leaving the app flushes too).
+- "Sa ville" + important dates → `moment.json` (public, served on her site; dates are copied on every save of `dates`). Viewer button ☀ "Simuler le moment" adds `phase`/`sky`/`day` params.
+
+## Her site extras
+- `wallpaper.js`: small button under 🔔 on `fleurs.html`, saves the current piece as a PNG at the phone's screen size (composites the piece's visible canvases; a piece can define `window.wallpaper = (W, H) => canvas`). Share sheet on Android, download otherwise.
+- `moment.js` (pieces: `<script src="../../../moment.js">`, `Moment.get()` → phase, sunrise/sunset, sky from Open-Meteo, temp, today's important date, `is('anniv')`). Test params on the piece or fleurs URL: `?phase=nuit&sky=neige&day=Anniversaire&at=…`. `tools/template.html` shows an example.
 - Owner alerts: `push/owner.mjs` in the 07:00 UTC run (no piece in the next 3 days, important-date reminders). Uses `node tools/art.mjs upcoming`.
 - Locally open `/admin/index.html` (the preview server has no directory index).
 

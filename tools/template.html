@@ -11,6 +11,8 @@
 </head>
 <body>
 <canvas id="c"></canvas>
+<!-- Le moment (heure du jour, météo chez elle, dates importantes) : voir moment.js. À retirer si inutile. -->
+<script src="../../../moment.js"></script>
 <script>
 const cv = document.getElementById('c'), ctx = cv.getContext('2d');
 let W, H;
@@ -19,6 +21,11 @@ function resize() {
   W = innerWidth; H = innerHeight; cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
 addEventListener('resize', resize); resize();
+
+// Réagir au moment : ciel de nuit, neige s'il neige chez elle, couleur spéciale le jour de son anniversaire.
+let M = { phase: 'jour', sky: null, is: () => false };
+window.Moment?.get().then(m => M = m);
+const flakes = Array.from({ length: 80 }, () => ({ x: Math.random(), y: Math.random(), v: .2 + Math.random() * .5 }));
 
 function heart(x, y, s) {
   ctx.beginPath();
@@ -31,7 +38,12 @@ function heart(x, y, s) {
 function frame(ms) {
   const t = ms / 1000;
   ctx.clearRect(0, 0, W, H);
-  ctx.fillStyle = '#ff7aa2';
+  if (M.isNight) { ctx.fillStyle = '#0b0a1a'; ctx.fillRect(0, 0, W, H); }
+  if (M.sky === 'neige') {
+    ctx.fillStyle = 'rgba(255,255,255,.8)';
+    for (const f of flakes) { f.y = (f.y + f.v / 600) % 1; ctx.fillRect(f.x * W, f.y * H, 2, 2); }
+  }
+  ctx.fillStyle = M.is('anniv') ? '#ffd27a' : '#ff7aa2';
   heart(W / 2, H / 2, Math.min(W, H) * (.25 + .02 * Math.sin(t * 4)));
   requestAnimationFrame(frame);
 }

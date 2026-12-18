@@ -251,7 +251,7 @@ input[type=date].field, input[type=time].field, input[type=datetime-local].field
 .tab-pill { position: absolute; z-index: 0; top: 4px; bottom: 4px; border-radius: 26px; background: var(--fill-2); transition: transform .45s var(--ease-spring), width .45s var(--ease-spring); }
 
 /* ---------- Feuilles (sheets) ---------- */
-.sheet-layer { position: fixed; inset: 0; z-index: 50; }
+.sheet-layer { position: fixed; inset: 0; z-index: 65; } /* au-dessus de l'aperçu (Simuler le moment) */
 .sheet-backdrop { position: absolute; inset: 0; background: rgba(0, 0, 0, .4); opacity: 0; transition: opacity var(--dur) var(--ease-sheet); }
 .sheet {
   position: absolute; left: 0; right: 0; bottom: 0; max-height: 92dvh; overflow: auto; overscroll-behavior: contain;
@@ -339,3 +339,17 @@ input[type=date].field, input[type=time].field, input[type=datetime-local].field
   border: 0; border-radius: var(--radius-md); background: var(--orange-soft); color: var(--label); font: inherit; font-size: .9375rem; line-height: 1.35;
 }
 .test-banner .tb-ico { font-size: 1.1rem; line-height: 1.2; }
+
+/* ---------- Annuler (5 s) ---------- */
+#undo {
+  position: fixed; left: 50%; bottom: calc(var(--safe-b) + 84px); z-index: 70; width: min(92vw, 400px); transform: translate(-50%, 24px);
+  display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 16px; border-radius: var(--radius-md); overflow: hidden;
+  opacity: 0; pointer-events: none; transition: transform .4s var(--ease-spring), opacity .25s;
+}
+#undo.on { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+#undo .u-msg { flex: 1; min-width: 0; font-size: .9375rem; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#undo .u-btn { min-height: 44px; padding: 0 14px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--accent-text); font: inherit; font-size: .9375rem; font-weight: 700; }
+#undo .u-bar { position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: var(--accent-fill); transform-origin: left; animation: undo-bar 5s linear forwards; }
+#undo:not(.on) .u-bar { animation: none; }
+@keyframes undo-bar { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+@media (prefers-reduced-motion: reduce) { #undo { transition: opacity .2s; } }

@@ -19,6 +19,7 @@ const FOLDER = { draft: '_drafts', pending: '_pending', live: 'live' };
 const FILES = {
   planned: ['push/planned.json', {}], messages: ['push/messages.json', []], sent: ['push/sent.json', {}],
   config: ['push/config.json', {}], dates: ['_atelier/dates.json', []], ideas: ['_atelier/carnet.json', []], owner: ['_atelier/owner.json', {}],
+  moment: ['moment.json', {}],
 };
 const TABS = [['art', 'Œuvres', 'palette'], ['cal', 'Calendrier', 'calendar'], ['push', 'Notifs', 'bell'], ['ideas', 'Carnet', 'bulb'], ['more', 'Réglages', 'sliders']];
 const TITLES = { art: 'Œuvres', cal: 'Calendrier', push: 'Notifications', ideas: 'Carnet', more: 'Réglages' };
@@ -52,6 +53,8 @@ const P = {
   ext: '<path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
   logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
   globe: '<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20M2 12h20"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2m-7.07-14.07 1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>',
+  pin: '<path d="M20 10c0 4.99-5.54 10.19-7.4 11.8a1 1 0 0 1-1.2 0C9.54 20.19 4 14.99 4 10a8 8 0 0 1 16 0"/><circle cx="12" cy="10" r="3"/>',
   circle: '<circle cx="12" cy="12" r="9"/>', checkCircle: '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
 };
 const ic = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${P[n]}</svg>`;
@@ -82,6 +85,48 @@ function hud(msg, kind = 'ok', ms = 2400) {
   clearTimeout(hud.t); if (ms) hud.t = setTimeout(() => h.classList.remove('on'), ms);
   if (kind === 'ok') haptic(10); if (kind === 'bad') haptic([20, 60, 20]);
 }
+// ---------- Annuler (comme Gmail) ----------
+// L'action s'affiche tout de suite, mais n'est envoyée à GitHub qu'après 5 s : d'ici là, « Annuler » remet tout comme avant.
+const UNDO_MS = 5000;
+let undoJob = null;
+function undoBar() {
+  let el = $('#undo');
+  if (!el) {
+    el = document.createElement('div'); el.id = 'undo'; el.className = 'glass'; el.setAttribute('role', 'status');
+    el.innerHTML = '<span class="u-msg"></span><button type="button" class="u-btn">Annuler</button><i class="u-bar"></i>';
+    document.body.append(el);
+  }
+  return el;
+}
+function withUndo(label, { apply, undo, commit }) {
+  flushUndo();
+  apply(); renderAll(false); haptic(8);
+  const el = undoBar(), job = { undo, commit };
+  el.querySelector('.u-msg').textContent = label;
+  const bar = el.querySelector('.u-bar'); bar.style.animation = 'none'; void bar.offsetWidth; bar.style.animation = '';
+  el.classList.add('on');
+  job.timer = setTimeout(flushUndo, UNDO_MS);
+  undoJob = job;
+  el.querySelector('.u-btn').onclick = () => {
+    if (undoJob !== job) return;
+    clearTimeout(job.timer); undoJob = null; el.classList.remove('on');
+    job.undo(); renderAll(false); haptic(6); hud('Annulé');
+  };
+}
+async function flushUndo() {
+  const job = undoJob; if (!job) return;
+  undoJob = null; clearTimeout(job.timer); $('#undo')?.classList.remove('on');
+  try { await job.commit(); }
+  catch (e) { job.undo(); renderAll(false); hud(e.message.startsWith('Failed') ? 'Pas de connexion : rien n\'a changé' : 'Échec : ' + e.message, 'bad', 4500); }
+}
+// fermer l'app pendant les 5 s : on envoie tout de suite
+document.addEventListener('visibilitychange', () => { if (document.hidden) flushUndo(); });
+// un fichier de données, modifié avec « Annuler »
+function undoSave(key, data, message, label) {
+  const old = S.f[key].data;
+  withUndo(label, { apply: () => { S.f[key].data = data; }, undo: () => { S.f[key].data = old; }, commit: () => save(key, data, message) });
+}
+
 function busy(on) { $('#refresh').classList.toggle('spin', on); }
 
 // ---------- GitHub ----------
@@ -105,7 +150,8 @@ async function putJSON(path, data, sha, message) {
   return r.content.sha;
 }
 async function save(key, data, message) {
-  const f = S.f[key], [path, dflt] = FILES[key];
+  await flushUndo();
+  const [path, dflt] = FILES[key], f = S.f[key] ??= { data: dflt, sha: null };
   try { f.sha = await putJSON(path, data, f.sha, message); }
   catch (e) {
     if (e.status !== 409 && e.status !== 422) throw e;
@@ -113,6 +159,7 @@ async function save(key, data, message) {
     f.sha = await putJSON(path, data, f.sha, message);
   }
   f.data = data; cacheState();
+  if (key === 'dates') await save('moment', { ...S.f.moment?.data, days: data.map(d => ({ title: d.title, date: d.date, yearly: d.yearly !== false })) }, 'Atelier : dates pour les œuvres');
 }
 // Lance un workflow GitHub Actions et attend sa fin (≈ 20-60 s).
 async function runWorkflow(file, inputs, label) {
@@ -131,7 +178,7 @@ async function runWorkflow(file, inputs, label) {
 
 // ---------- État ----------
 let S = null;
-const ui = { tab: sessionStorage.getItem('atelier-tab') || 'art', artSeg: 'up', ideasSeg: 'all', kind: 'art', cal: null, sel: todayL(), skip: false };
+const ui = { tab: sessionStorage.getItem('atelier-tab') || 'art', artSeg: 'up', ideasSeg: 'all', kind: 'art', cal: null, sel: todayL(), skip: false, moment: {} };
 function cacheState() { try { localStorage.setItem('atelier-cache', JSON.stringify(S)); } catch (_) {} }
 
 async function load() {
@@ -375,6 +422,9 @@ function renderMore() {
     row({ lead: icoBox('phone', 'rose'), title: 'Voir son site maintenant', act: 'site' }),
     row({ lead: icoBox('clock', 'purple'), title: 'Voir son site à une date', act: 'siteat' }),
   ]);
+  const place = S.f.moment?.data?.place;
+  h += list([row({ lead: icoBox('pin', 'green'), title: 'Sa ville', trail: `<span class="row-trail">${esc(place?.name || 'Paris')}</span>`, act: 'city' })]);
+  h += '<p class="footnote">Pour la météo et le soleil dans les œuvres qui réagissent au moment.</p>';
   h += head('Notifications');
   h += list([row({ tag: 'div', lead: icoBox('flask', 'orange'), title: 'Mode test', chev: false, trail: `<button class="switch" role="switch" aria-checked="${testMode()}" data-act="testmode" aria-label="Mode test"></button>` })]);
   h += `<p class="footnote">${testMode() ? 'Activé : toutes ses notifications partent vers <b>ton</b> téléphone (il faut « Recevoir les alertes » activé). Elle ne reçoit rien.' : 'Pour essayer : toutes ses notifications partent vers ton téléphone au lieu du sien.'}</p>`;
@@ -418,7 +468,7 @@ function renderAll(animate) { for (const n of Object.keys(RENDER)) renderScreen(
 function buildTabs() {
   $('#tabbar').insertAdjacentHTML('beforeend', TABS.map(([k, l, i]) => `<button class="tab" data-tab="${k}" aria-label="${l}">${ic(i)}<span>${l}</span></button>`).join(''));
   $('#refresh').innerHTML = ic('refresh'); $('#ptr').innerHTML = ic('refresh');
-  $('#vclose').innerHTML = ic('x'); $('#vskip').innerHTML = ic('skip'); $('#vreload').innerHTML = ic('refresh');
+  $('#vclose').innerHTML = ic('x'); $('#vskip').innerHTML = ic('skip'); $('#vreload').innerHTML = ic('refresh'); $('#vmoment').innerHTML = ic('sun');
   $('#loginChev').innerHTML = ic('chevR');
 }
 function placePill() {
@@ -508,13 +558,16 @@ function formError(panel, msg) { const e = panel.querySelector('.form-error'); i
 
 // ---------- Aperçu plein écran ----------
 let current = null;
+const momentQS = () => Object.entries(ui.moment).filter(([, v]) => v).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
+const withQS = (url, extra) => !extra ? url : url + (url.includes('?') ? '&' : '?') + extra;
 function openViewer(p) {
   current = p; tellSW();
   const body = $('#vbody'); body.innerHTML = '';
   $('#vtitle').textContent = p.title || p.id;
   $('#vskip').hidden = p.type !== 'html' || !!p.url; $('#vskip').classList.toggle('on', ui.skip);
-  if (p.url) { const f = document.createElement('iframe'); f.src = p.url; body.append(f); }
-  else if (p.type === 'html') { const f = document.createElement('iframe'); f.src = `view/art/${FOLDER[p.kind]}/${p.id}/art.html${ui.skip ? '?skip' : ''}`; f.allow = 'autoplay; fullscreen'; body.append(f); }
+  $('#vmoment').hidden = !p.url && p.type !== 'html'; $('#vmoment').classList.toggle('on', !!momentQS());
+  if (p.url) { const f = document.createElement('iframe'); f.src = withQS(p.url, momentQS()); body.append(f); }
+  else if (p.type === 'html') { const f = document.createElement('iframe'); f.src = withQS(`view/art/${FOLDER[p.kind]}/${p.id}/art.html${ui.skip ? '?skip' : ''}`, momentQS()); f.allow = 'autoplay; fullscreen'; body.append(f); }
   else if (p.type === 'ascii') {
     fetch(`view/art/${FOLDER[p.kind]}/${p.id}/art.txt`).then(r => r.text()).then(t => {
       const lines = t.replace(/\s+$/, '').split('\n'), cols = Math.max(...lines.map(l => l.length)), rows = lines.length;
@@ -530,6 +583,22 @@ function dimBar() { const b = $('#vbar'); b.classList.remove('dim'); clearTimeou
 $('#vclose').onclick = () => history.back();
 $('#vreload').onclick = () => current && openViewer(current);
 $('#vskip').onclick = () => { ui.skip = !ui.skip; current && openViewer(current); };
+$('#vmoment').onclick = () => momentSheet();
+// Simuler le moment (heure du jour, météo, jour spécial) pour les œuvres qui utilisent moment.js
+async function momentSheet() {
+  const opt = (name, cur, list) => `<select class="field" name="${name}">${list.map(([v, l]) => `<option value="${v}" ${v === (cur || '') ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+  const days = (S?.f.dates.data || []).map(d => [d.title, d.title]);
+  const v = await openSheet({
+    title: 'Simuler le moment', ok: 'Appliquer',
+    body: `<div class="form-group">${formRow('Moment', opt('phase', ui.moment.phase, [['', 'Réel'], ['aube', 'Aube'], ['jour', 'Jour'], ['crepuscule', 'Crépuscule'], ['nuit', 'Nuit']]))}
+      ${formRow('Météo', opt('sky', ui.moment.sky, [['', 'Réelle'], ['clair', 'Ciel clair'], ['nuages', 'Nuages'], ['brouillard', 'Brouillard'], ['pluie', 'Pluie'], ['neige', 'Neige'], ['orage', 'Orage']]))}
+      ${formRow('Jour spécial', opt('day', ui.moment.day, [['', 'Réel'], ...days, ...(days.some(d => /anniv/i.test(d[0])) ? [] : [['Anniversaire', 'Anniversaire (test)']])]))}</div>
+      <p class="footnote">Pour les œuvres qui réagissent au moment (moment.js). Sur son téléphone, tout est réel.</p>`,
+    onOk: panel => ({ phase: val(panel, '[name=phase]'), sky: val(panel, '[name=sky]'), day: val(panel, '[name=day]') }),
+  });
+  if (!v) return;
+  ui.moment = v; current && openViewer(current);
+}
 $('#vbar').addEventListener('pointerdown', dimBar);
 
 // ---------- Feuilles métier ----------
@@ -554,10 +623,16 @@ async function pieceSheet(p) {
   if (v === 'view' || v === 'skip') { ui.skip = v === 'skip'; return openViewer(p); }
   if (v === 'date') return dateSheet(p);
   if (v === 'queue' || v === 'unqueue') {
-    if (!await confirmSheet({ title: v === 'queue' ? 'Mettre en file d\'attente ?' : 'Remettre en brouillon ?', message: v === 'queue' ? `« ${esc(p.title)} » sera publiée automatiquement à sa date.` : `« ${esc(p.title)} » ne sera plus publiée.`, ok: v === 'queue' ? 'Mettre en file' : 'Remettre en brouillon' })) return;
-    const r = await runWorkflow('atelier.yml', { cmd: v, id: p.id }, v === 'queue' ? 'Mise en file…' : 'Retrait…');
-    r === 'success' ? hud(v === 'queue' ? 'Ajoutée à la file d\'attente' : 'Remise en brouillon') : hud(`Échec (${r}), voir Réglages › Activité`, 'bad', 4500);
-    return load();
+    const piece = S.pieces.find(x => x.id === p.id), was = piece.kind;
+    return withUndo(v === 'queue' ? `« ${p.title} » mise en file` : `« ${p.title} » remise en brouillon`, {
+      apply: () => { piece.kind = v === 'queue' ? 'pending' : 'draft'; S.pending = plan(); },
+      undo: () => { piece.kind = was; S.pending = plan(); },
+      commit: async () => {
+        const r = await runWorkflow('atelier.yml', { cmd: v, id: p.id }, v === 'queue' ? 'Mise en file…' : 'Retrait…');
+        r === 'success' ? hud(v === 'queue' ? 'Ajoutée à la file d\'attente' : 'Remise en brouillon') : hud(`Échec (${r}), voir Réglages › Activité`, 'bad', 4500);
+        load();
+      },
+    });
   }
   if (v === 'now') {
     if (!await confirmSheet({ title: 'Publier tout de suite ?', message: `« ${esc(p.title)} » apparaîtra immédiatement sur son téléphone, au lieu de ${esc(fmtAt(p.showAt))}.`, ok: 'Publier maintenant', destructive: true })) return;
@@ -625,10 +700,8 @@ async function planSheet(key, preset = {}) {
   });
   if (!v) return;
   const data = { ...planned() };
-  if (v === 'delete') {
-    if (!await confirmSheet({ title: 'Supprimer cette notification ?', quote: `<div class="quote"><small>${esc(cap(isPrecise(key) ? fmtAt(key) : relDay(key)))}</small>${esc(data[key])}</div>`, ok: 'Supprimer', destructive: true })) return;
-    delete data[key];
-  } else { if (editing) delete data[key]; data[v.k] = v.m; }
+  if (v === 'delete') { delete data[key]; return undoSave('planned', data, `Atelier : notification du ${key} supprimée`, 'Notification supprimée'); }
+  else { if (editing) delete data[key]; data[v.k] = v.m; }
   hud('Enregistrement…', 'wait', 0);
   await save('planned', Object.fromEntries(Object.entries(data).sort(([a], [b]) => a < b ? -1 : 1)), v === 'delete' ? `Atelier : notification du ${key} supprimée` : `Atelier : notification du ${v.k}`);
   hud(v === 'delete' ? 'Supprimée' : isPrecise(v.k) ? `Prévue ${fmtAt(v.k)}` : `Prévue ${relDay(v.k)} matin`);
@@ -649,10 +722,8 @@ async function msgSheet(idx) {
   });
   if (!v) return;
   const data = msgs.slice();
-  if (v === 'delete') {
-    if (!await confirmSheet({ title: 'Supprimer ce message ?', quote: `<div class="quote">${esc(msgs[idx])}</div>`, ok: 'Supprimer', destructive: true })) return;
-    data.splice(idx, 1);
-  } else if (editing) data[idx] = v; else data.push(v);
+  if (v === 'delete') { data.splice(idx, 1); return undoSave('messages', data, 'Atelier : message du quotidien supprimé', 'Message supprimé'); }
+  else if (editing) data[idx] = v; else data.push(v);
   hud('Enregistrement…', 'wait', 0);
   await save('messages', data, v === 'delete' ? 'Atelier : message du quotidien supprimé' : 'Atelier : messages du quotidien');
   hud(v === 'delete' ? 'Supprimé' : 'Enregistré'); renderAll(false);
@@ -668,7 +739,7 @@ async function dateImpSheet(id, presetDay) {
       ${formRow('Chaque année', sw('yearly', x ? x.yearly !== false : true))}
       ${formRow('Rappel', `<select class="field" name="r">${[0, 1, 3, 7, 14].map(n => `<option value="${n}" ${n === remind ? 'selected' : ''}>${n ? `${n} j avant` : 'Le jour même'}</option>`).join('')}</select>`)}</div>
       <p class="form-error" role="alert"></p>
-      <p class="footnote">L'alerte arrive le matin sur ton téléphone (active les alertes dans Réglages), avec aussi un rappel le jour même.</p>
+      <p class="footnote">L'alerte arrive le matin sur ton téléphone (active les alertes dans Réglages), avec aussi un rappel le jour même. Les œuvres connaissent aussi ce jour (nom et date sont lisibles sur son site).</p>
       ${editing ? '<div class="sheet-actions" style="margin-top:18px"><button class="btn btn--block btn--destructive-tinted" data-x="val" data-v="delete">Supprimer la date</button></div>' : ''}`,
     onOk: panel => {
       const title = val(panel, '[name=title]'), d = val(panel, '[name=d]');
@@ -679,10 +750,8 @@ async function dateImpSheet(id, presetDay) {
   });
   if (!v) return;
   let data = all.slice();
-  if (v === 'delete') {
-    if (!await confirmSheet({ title: 'Supprimer cette date ?', quote: `<div class="quote">${esc(x.title)}</div>`, ok: 'Supprimer', destructive: true })) return;
-    data = data.filter(d => d.id !== id);
-  } else if (editing) data = data.map(d => d.id === id ? { ...d, ...v } : d);
+  if (v === 'delete') return undoSave('dates', data.filter(d => d.id !== id), 'Atelier : dates importantes', `« ${x.title} » supprimée`);
+  else if (editing) data = data.map(d => d.id === id ? { ...d, ...v } : d);
   else data.push({ id: uid(), ...v });
   hud('Enregistrement…', 'wait', 0);
   await save('dates', data, 'Atelier : dates importantes');
@@ -705,7 +774,7 @@ async function ideaSheet(id) {
   });
   if (!v) return;
   if (v === 'plan') return planSheet(null, { text: x.text, day: addDays(todayL(), 1) });
-  if (v === 'delete' && !await confirmSheet({ title: 'Supprimer cette idée ?', quote: `<div class="quote">${esc(x.text)}</div>`, ok: 'Supprimer', destructive: true })) return;
+  if (v === 'delete') return undoSave('ideas', all.filter(i => i.id !== id), 'Atelier : carnet', 'Idée supprimée');
   const data = v === 'delete' ? all.filter(i => i.id !== id) : all.map(i => i.id !== id ? i : v === 'toggle' ? { ...i, done: !i.done } : { ...i, ...v });
   hud('Enregistrement…', 'wait', 0);
   await save('ideas', data, 'Atelier : carnet');
@@ -735,6 +804,34 @@ async function toggleAlerts(el) {
 }
 
 const TZS = ['Europe/Paris', 'Africa/Casablanca', 'Europe/Brussels', 'Europe/Madrid', 'Europe/London', 'America/Montreal', 'America/New_York', 'Asia/Dubai'];
+async function citySheet() {
+  let found = [];
+  const v = await openSheet({
+    title: 'Sa ville', cancel: 'Fermer',
+    body: `<div class="form-group"><input class="field" name="q" type="search" placeholder="Rechercher une ville…" aria-label="Ville" autocomplete="off" style="background:none;border-radius:0;min-height:48px"></div>
+      <div data-res class="list" hidden></div><p class="footnote" data-msg>La ville n'est utilisée que par les œuvres (météo, lever et coucher du soleil).</p>`,
+    mount: panel => {
+      const q = panel.querySelector('[name=q]'), res = panel.querySelector('[data-res]'), msg = panel.querySelector('[data-msg]');
+      let t; q.addEventListener('input', () => {
+        clearTimeout(t); const term = q.value.trim(); if (term.length < 2) { res.hidden = true; return; }
+        t = setTimeout(async () => {
+          try {
+            const j = await (await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(term)}&count=6&language=fr`)).json();
+            found = j.results || [];
+            res.hidden = !found.length; msg.textContent = found.length ? '' : 'Aucune ville trouvée.';
+            res.innerHTML = found.map((c, i) => `<button class="list-row" data-x="val" data-v="${i}"><span class="row-main"><span class="row-title">${esc(c.name)}</span><span class="row-sub">${esc([c.admin1, c.country].filter(Boolean).join(', '))}</span></span></button>`).join('');
+          } catch (_) { msg.textContent = 'Pas de connexion.'; }
+        }, 300);
+      });
+      setTimeout(() => q.focus(), 350);
+    },
+  });
+  if (v == null || !found[+v]) return;
+  const c = found[+v];
+  hud('Enregistrement…', 'wait', 0);
+  await save('moment', { ...S.f.moment?.data, place: { name: c.name, lat: +c.latitude.toFixed(4), lon: +c.longitude.toFixed(4) } }, `Atelier : ville ${c.name}`);
+  hud(`Ville : ${c.name}`); renderAll(false);
+}
 async function tzSheet() {
   const cur = S.f.config.data?.timezone || 'Europe/Paris';
   const opts = [...new Set([cur, Intl.DateTimeFormat().resolvedOptions().timeZone, ...TZS])];
@@ -779,6 +876,7 @@ async function act(a, id, el) {
       case 'idea': return ideaSheet(id);
       case 'alerts': return toggleAlerts(el);
       case 'tz': return tzSheet();
+      case 'city': return citySheet();
       case 'testmode': return el?.classList.contains('test-banner') ? showTab('more') : toggleTest();
       case 'site': return openViewer({ title: 'Son site, maintenant', url: SITE + 'fleurs.html' });
       case 'siteat': return siteAtSheet();
