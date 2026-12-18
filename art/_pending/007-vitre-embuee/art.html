@@ -17,7 +17,7 @@ canvas{display:block;width:100vw;height:100vh;touch-action:none;-webkit-touch-ca
 // ===== À personnaliser =====
 const DANS_LE_COEUR = 'kanbghik';
 const EN_DESSOUS = 'a 3omri';
-const LEGENDE = ['la nuit la plus longue est passée', 'chaque jour, un peu plus de lumière'];
+const LEGENDE = ['ka nfeker fik dima', 'w ka nsstena nhar li nkouno fih jmi3', 'bi farigh sabr'];
 const INDICES = ['écris sur la buée avec ton doigt', 'tape deux fois pour souffler sur la vitre'];
 // ===========================
 // Tests : ?skip (message déjà écrit), ?t=6 (horloge en secondes), ?wipe (essuie une bande), ?breath
@@ -225,18 +225,22 @@ function text(t) {
   const big = clamp(W * 0.05, 15, 24), y = H * 0.8;
   ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.shadowColor = 'rgba(0,0,0,.8)'; ctx.shadowBlur = 10;
-  ctx.font = `italic ${big}px Georgia,"Times New Roman",serif`;
-  ctx.fillStyle = `rgba(255,236,214,${0.95 * a})`; ctx.fillText(LEGENDE[0], W / 2, y);
-  const b = clamp((t - 12.5) / 2, 0, 1);
-  ctx.font = `italic ${big * 0.82}px Georgia,"Times New Roman",serif`;
-  ctx.fillStyle = `rgba(255,214,170,${0.9 * b})`; ctx.fillText(LEGENDE[1], W / 2, y + big * 1.45);
-  const h = clamp((t - 15) / 1.5, 0, 1);
+  let ly = y;
+  LEGENDE.forEach((l, i) => {   // chaque ligne apparaît à son tour, réduite si elle dépasse
+    let px = i ? big * 0.82 : big;
+    ctx.font = `italic ${px}px Georgia,"Times New Roman",serif`;
+    const mw = ctx.measureText(l).width; if (mw > W * 0.9) { px *= W * 0.9 / mw; ctx.font = `italic ${px}px Georgia,"Times New Roman",serif`; }
+    const k = clamp((t - 11 - i * 1.5) / 2, 0, 1);
+    ctx.fillStyle = i ? `rgba(255,214,170,${0.9 * k})` : `rgba(255,236,214,${0.95 * k})`;
+    ctx.fillText(l, W / 2, ly); ly += big * (i ? 1.25 : 1.45);
+  });
+  const h = clamp((t - 11 - LEGENDE.length * 1.5 - 1) / 1.5, 0, 1);
   const hint = !touched ? INDICES[0] : !breathed && t - touchedAt > 4 ? INDICES[1] : '';
   if (h > 0 && hint) {
     ctx.shadowBlur = 6;
     ctx.font = `${Math.round(big * 0.55)}px ui-monospace,Menlo,Consolas,monospace`;
     ctx.fillStyle = `rgba(220,226,255,${(0.45 + 0.2 * Math.sin(t * 2)) * h})`;
-    ctx.fillText(hint, W / 2, y + big * 3.1);
+    ctx.fillText(hint, W / 2, ly + big * 0.7);
   }
   ctx.restore();
 }
