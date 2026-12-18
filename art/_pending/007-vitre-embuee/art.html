@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>la vitre embuée</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@700&display=swap" rel="stylesheet">
+<style>
+html,body{margin:0;height:100%;background:#05060f;overflow:hidden}
+canvas{display:block;width:100vw;height:100vh;touch-action:none;-webkit-touch-callout:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+(() => {
+// ===== À personnaliser =====
+const DANS_LE_COEUR = 'kanbghik';
+const EN_DESSOUS = 'a 3omri';
+const LEGENDE = ['la nuit la plus longue est passée', 'chaque jour, un peu plus de lumière'];
+const INDICES = ['écris sur la buée avec ton doigt', 'tape deux fois pour souffler sur la vitre'];
+// ===========================
+// Tests : ?skip (message déjà écrit), ?t=6 (horloge en secondes), ?wipe (essuie une bande), ?breath
+
+const qs = new URLSearchParams(location.search);
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const mk = () => { const c = document.createElement('canvas'); return [c, c.getContext('2d')]; };
+const [midC, mid] = mk(), [faC, fa] = mk(), [msgC, msg] = mk(), [tmpC, tmp] = mk(), [fogC, fog] = mk(), [bluC, blu] = mk(), [beadC, bead] = mk(), [t1C, t1] = mk(), [t2C, t2] = mk();
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const ease = u => u * u * (3 - 2 * u);
+const K = 1, B = 1 / 10;   // buée en pleine résolution, flou de la ville          // résolution de la buée, du flou
+const T0 = qs.has('t') ? +qs.get('t') : qs.has('skip') ? 12 : 0;
+const start = performance.now();
+const clock = () => (performance.now() - start) / 1000 + T0;
+
+let FR, W, H, dpr, s, cy, heart, lights, drops, slides = [], breaths = [], hp = 0, p1 = 0, p2 = 0, tb1, tb2, f1, f2, ty1, ty2;
+let touched = false, breathed = false, dripped = false, lastT = 0, finger = null;
+
+function layout() {
+  W = innerWidth; H = innerHeight; dpr = Math.min(2, devicePixelRatio || 1);
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  const fw = Math.ceil(W * K), fh = Math.ceil(H * K);
+  for (const c of [faC, msgC, tmpC, t1C, t2C]) { c.width = fw; c.height = fh; }
+  FR = Math.min(dpr, 1.5);
+  for (const c of [fogC, beadC]) { c.width = Math.round(W * FR); c.height = Math.round(H * FR); }
+  fog.setTransform(FR, 0, 0, FR, 0, 0); bead.setTransform(FR, 0, 0, FR, 0, 0);
+  bluC.width = Math.ceil(W * B); bluC.height = Math.ceil(H * B);
+  midC.width = Math.ceil(W / 3); midC.height = Math.ceil(H / 3);
+  fa.fillStyle = '#000'; fa.fillRect(0, 0, fw, fh);
+  msg.clearRect(0, 0, fw, fh);
+  hp = p1 = p2 = 0;
+  // lumières de la ville, floues derrière la vitre
+  const u = W / 412;
+  const cols = [[255, 190, 110], [255, 150, 90], [255, 120, 170], [255, 214, 150], [130, 165, 255], [255, 236, 200]];
+  lights = [];
+  for (let i = 0; i < 48; i++) {
+    const y = H * (0.12 + 0.88 * Math.pow(Math.random(), 0.7));
+    lights.push({ x: Math.random() * W, y, r: (10 + Math.pow(Math.random(), 2) * 58) * u, c: cols[Math.random() * cols.length | 0], p: Math.random() * 7, s: 0.3 + Math.random() * 0.9 });
+  }
+  // micro-gouttelettes de la buée
+  bead.clearRect(0, 0, W, H);
+  for (let i = 0, n = W * H / 230; i < n; i++) {
+    const r = 0.5 + Math.pow(Math.random(), 3) * 1.8;
+    bead.fillStyle = Math.random() < 0.8 ? `rgba(255,255,255,${0.08 + Math.random() * 0.2})` : `rgba(0,0,10,${0.1 + Math.random() * 0.15})`;
+    bead.beginPath(); bead.arc(Math.random() * W, Math.random() * H, r, 0, 7); bead.fill();
+  }
+  // gouttes de pluie posées sur la vitre
+  drops = [];
+  for (let i = 0; i < Math.round(W * H / 9000); i++) drops.push({ x: Math.random() * W, y: Math.random() * H, r: (2.2 + Math.pow(Math.random(), 2) * 4.5) * Math.max(1, u) });
+  // le cœur, tracé au doigt
+  s = Math.min(W * 0.0195, H * 0.012); cy = H * 0.3;
+  heart = [];
+  for (let i = 0; i <= 260; i++) {
+    const a = i / 260 * Math.PI * 2;
+    heart.push([W / 2 + s * 16 * Math.pow(Math.sin(a), 3), cy - s * (13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a))]);
+  }
+  // les mots, en écriture de doigt
+  prepText();
+}
+function prepText() {
+  const font = px => `700 ${px}px "Caveat","Segoe Script","Dancing Script",cursive`;
+  const prep = (c, txt, px, y, max) => {     // px, y, max en pixels CSS ; dessin à la résolution de la buée
+    c.font = font(px * K); let w = c.measureText(txt).width / K;
+    if (w > max) { px *= max / w; c.font = font(px * K); w = c.measureText(txt).width / K; }
+    c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round';
+    c.lineWidth = px * 0.1 * K; c.strokeStyle = c.fillStyle = '#000';
+    c.clearRect(0, 0, c.canvas.width, c.canvas.height);
+    c.fillText(txt, W / 2 * K, y * K); c.strokeText(txt, W / 2 * K, y * K);
+    return { tb: [(W / 2 - w / 2 - px * 0.2) * K, (W / 2 + w / 2 + px * 0.2) * K], f: px };
+  };
+  ty1 = cy - s * 0.5; ty2 = cy + s * 17 + s * 6.5;
+  ({ tb: tb1, f: f1 } = prep(t1, DANS_LE_COEUR, s * 8.5, ty1, s * 22));
+  ({ tb: tb2, f: f2 } = prep(t2, EN_DESSOUS, s * 7, ty2, s * 28));
+}
+
+function drawScene(c, sc, t) {
+  // la nuit s'éclaircit doucement : l'aube après la nuit la plus longue
+  const d = ease(clamp((t - 3) / 40, 0, 1)), mixc = (a, b) => `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * d)).join(',')})`;
+  const g = c.createLinearGradient(0, 0, 0, H * sc);
+  g.addColorStop(0, mixc([5, 6, 15], [24, 30, 66])); g.addColorStop(0.55, mixc([14, 17, 36], [70, 52, 90])); g.addColorStop(1, mixc([43, 26, 32], [190, 104, 80]));
+  c.fillStyle = g; c.fillRect(0, 0, W * sc, H * sc);
+  if (d > 0) {
+    const sg = c.createRadialGradient(W * 0.5 * sc, H * 1.05 * sc, 0, W * 0.5 * sc, H * 1.05 * sc, H * 0.7 * sc);
+    sg.addColorStop(0, `rgba(255,190,120,${0.55 * d})`); sg.addColorStop(1, 'rgba(255,190,120,0)');
+    c.fillStyle = sg; c.fillRect(0, 0, W * sc, H * sc);
+  }
+  for (const L of lights) {
+    const x = (L.x + Math.sin(t * 0.07 + L.p) * 6) * sc, y = L.y * sc, r = L.r * sc;
+    const a = 0.3 + 0.2 * Math.sin(t * L.s + L.p);
+    const gr = c.createRadialGradient(x, y, 0, x, y, r);
+    const [R, G, Bc] = L.c;
+    gr.addColorStop(0, `rgba(${R},${G},${Bc},${a})`); gr.addColorStop(0.72, `rgba(${R},${G},${Bc},${a * 0.75})`); gr.addColorStop(1, `rgba(${R},${G},${Bc},0)`);
+    c.fillStyle = gr; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill();
+  }
+}
+
+function clearLine(pts, w, ghost) {   // le doigt enlève la buée
+  const path = c => { c.beginPath(); c.moveTo(pts[0][0] * K, pts[0][1] * K); for (let i = 1; i < pts.length; i++) c.lineTo(pts[i][0] * K, pts[i][1] * K); if (pts.length === 1) c.lineTo(pts[0][0] * K + 0.01, pts[0][1] * K); };
+  if (ghost) { msg.save(); msg.globalAlpha = ghost; msg.lineCap = msg.lineJoin = 'round'; msg.lineWidth = w * K; msg.strokeStyle = '#000'; path(msg); msg.stroke(); msg.restore(); }
+  fa.globalCompositeOperation = 'destination-out';
+  fa.lineCap = fa.lineJoin = 'round'; fa.lineWidth = w * K; fa.strokeStyle = 'rgba(0,0,0,.92)';
+  fa.beginPath(); fa.moveTo(pts[0][0] * K, pts[0][1] * K);
+  for (let i = 1; i < pts.length; i++) fa.lineTo(pts[i][0] * K, pts[i][1] * K);
+  if (pts.length === 1) fa.lineTo(pts[0][0] * K + 0.01, pts[0][1] * K);
+  fa.stroke(); fa.globalCompositeOperation = 'source-over';
+}
+
+// le message s'écrit tout seul, comme par un doigt invisible
+function write(t) {
+  finger = null;
+  const nh = clamp((t - 2) / 3.4, 0, 1);
+  if (nh > hp) {
+    const a = Math.floor(hp * 260), b = Math.ceil(nh * 260), pts = heart.slice(a, b + 1);
+    clearLine(pts, 19);
+    msg.lineCap = msg.lineJoin = 'round'; msg.lineWidth = 19 * K; msg.strokeStyle = '#000';
+    msg.beginPath(); msg.moveTo(pts[0][0] * K, pts[0][1] * K); for (const p of pts) msg.lineTo(p[0] * K, p[1] * K); msg.stroke();
+    hp = nh; if (nh < 1) finger = heart[b];
+  }
+  const reveal = (tc, tb, from, to, y, f) => {
+    if (to <= from) return;
+    const x0 = Math.floor(tb[0] + (tb[1] - tb[0]) * from), x1 = Math.ceil(tb[0] + (tb[1] - tb[0]) * to), h = tc.height;
+    fa.globalCompositeOperation = 'destination-out'; fa.drawImage(tc, x0, 0, x1 - x0, h, x0, 0, x1 - x0, h); fa.globalCompositeOperation = 'source-over';
+    msg.drawImage(tc, x0, 0, x1 - x0, h, x0, 0, x1 - x0, h);
+    if (to < 1) finger = [x1 / K, y + Math.sin(t * 22) * f * 0.18];
+  };
+  const n1 = clamp((t - 5.8) / 2.2, 0, 1); reveal(t1C, tb1, p1, n1, ty1, f1); p1 = Math.max(p1, n1);
+  const n2 = clamp((t - 8.3) / 1.5, 0, 1); reveal(t2C, tb2, p2, n2, ty2, f2); p2 = Math.max(p2, n2);
+  if (!dripped && t > 10) {   // quelques gouttes coulent des lettres
+    dripped = true;
+    slides.push({ x: W / 2, y: cy + s * 17, r: 3.6, v: 0, stuck: 0.3, ph: 1 });
+    for (let i = 0; i < 4; i++) { const k = 140 + Math.random() * 100 | 0; slides.push({ x: heart[k][0], y: heart[k][1], r: 2.4 + Math.random() * 1.5, v: 0, stuck: Math.random() * 2, ph: Math.random() * 6 }); }
+    for (let i = 0; i < 3; i++) slides.push({ x: (tb2[0] + (tb2[1] - tb2[0]) * Math.random()) / K, y: ty2 + f2 * 0.3, r: 2.4 + Math.random(), v: 0, stuck: 0.5 + Math.random() * 2, ph: Math.random() * 6 });
+  }
+}
+
+function frame() {
+  requestAnimationFrame(frame);
+  const t = clock(), dt = clamp(t - lastT, 0, 0.1); lastT = t;
+  write(t);
+  // la buée revient doucement
+  fa.fillStyle = `rgba(0,0,0,${0.07 * dt})`; fa.fillRect(0, 0, faC.width, faC.height);
+  // souffle
+  breaths = breaths.filter(b => t - b.t < 1.4);
+  for (const b of breaths) {
+    const age = t - b.t, r = Math.max(W, H) * 0.9 * ease(clamp(age / 1, 0, 1)) * K + 4;
+    const g = fa.createRadialGradient(b.x * K, b.y * K, 0, b.x * K, b.y * K, r);
+    const al = 0.2 * (1 - age / 1.4);
+    g.addColorStop(0, `rgba(0,0,0,${al})`); g.addColorStop(0.7, `rgba(0,0,0,${al})`); g.addColorStop(1, 'rgba(0,0,0,0)');
+    fa.fillStyle = g; fa.fillRect(0, 0, faC.width, faC.height);
+  }
+  // gouttes qui glissent et laissent une trace claire
+  if (Math.random() < dt / 3.2) slides.push({ x: Math.random() * W, y: Math.random() * H * 0.5, r: 2.6 + Math.random() * 2.6, v: 0, stuck: 0, ph: Math.random() * 6 });
+  for (const d of slides) {
+    const px = d.x, py = d.y;
+    if (d.stuck > 0) d.stuck -= dt;
+    else {
+      d.y += (55 + d.r * 22) * dt; d.x += Math.sin(d.y * 0.04 + d.ph) * 0.35;
+      if (Math.random() < 0.03) d.stuck = 0.08 + Math.random() * 0.6;
+    }
+    if (d.y !== py) clearLine([[px, py], [d.x, d.y]], d.r * 1.6);
+  }
+  slides = slides.filter(d => d.y < H + 20);
+
+  // composition : ville nette + buée floue par-dessus
+  drawScene(blu, B, t);
+  tmp.globalCompositeOperation = 'copy'; tmp.drawImage(faC, 0, 0);
+  tmp.globalCompositeOperation = 'destination-out'; tmp.globalAlpha = 0.68; tmp.drawImage(msgC, 0, 0);
+  tmp.globalAlpha = 1; tmp.globalCompositeOperation = 'source-over';
+  fog.globalCompositeOperation = 'source-over'; fog.clearRect(0, 0, W, H);
+  mid.drawImage(bluC, 0, 0, midC.width, midC.height);
+  fog.drawImage(midC, 0, 0, W, H);
+  fog.fillStyle = 'rgba(206,212,232,.4)'; fog.fillRect(0, 0, W, H);
+  fog.drawImage(beadC, 0, 0, W, H);
+  fog.globalCompositeOperation = 'destination-in'; fog.drawImage(tmpC, 0, 0, W, H);
+  fog.globalCompositeOperation = 'source-over';
+
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  drawScene(ctx, 1, t);
+  ctx.imageSmoothingQuality = 'high'; ctx.drawImage(fogC, 0, 0, W, H);
+  // gouttes
+  const drop = (x, y, r) => {
+    const g = ctx.createRadialGradient(x - r * 0.2, y - r * 0.2, 0, x, y, r);
+    g.addColorStop(0, 'rgba(255,255,255,.14)'); g.addColorStop(0.7, 'rgba(20,20,40,.12)'); g.addColorStop(1, 'rgba(0,0,10,.38)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,.7)'; ctx.beginPath(); ctx.arc(x - r * 0.35, y - r * 0.38, r * 0.26, 0, 7); ctx.fill();
+  };
+  for (const d of drops) drop(d.x, d.y, d.r);
+  for (const d of slides) drop(d.x, d.y, d.r);
+  // le doigt invisible
+  if (finger) {
+    const g = ctx.createRadialGradient(finger[0], finger[1], 0, finger[0], finger[1], 30);
+    g.addColorStop(0, 'rgba(255,220,180,.45)'); g.addColorStop(1, 'rgba(255,220,180,0)');
+    ctx.fillStyle = g; ctx.fillRect(finger[0] - 30, finger[1] - 30, 60, 60);
+  }
+  // cadre sombre de la fenêtre
+  const v = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.45, W / 2, H / 2, Math.max(W, H) * 0.75);
+  v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,.55)');
+  ctx.fillStyle = v; ctx.fillRect(0, 0, W, H);
+  text(t);
+}
+
+function text(t) {
+  const a = clamp((t - 11) / 2, 0, 1);
+  if (a <= 0) return;
+  const big = clamp(W * 0.05, 15, 24), y = H * 0.8;
+  ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.shadowColor = 'rgba(0,0,0,.8)'; ctx.shadowBlur = 10;
+  ctx.font = `italic ${big}px Georgia,"Times New Roman",serif`;
+  ctx.fillStyle = `rgba(255,236,214,${0.95 * a})`; ctx.fillText(LEGENDE[0], W / 2, y);
+  const b = clamp((t - 12.5) / 2, 0, 1);
+  ctx.font = `italic ${big * 0.82}px Georgia,"Times New Roman",serif`;
+  ctx.fillStyle = `rgba(255,214,170,${0.9 * b})`; ctx.fillText(LEGENDE[1], W / 2, y + big * 1.45);
+  const h = clamp((t - 15) / 1.5, 0, 1);
+  const hint = !touched ? INDICES[0] : !breathed && t - touchedAt > 4 ? INDICES[1] : '';
+  if (h > 0 && hint) {
+    ctx.shadowBlur = 6;
+    ctx.font = `${Math.round(big * 0.55)}px ui-monospace,Menlo,Consolas,monospace`;
+    ctx.fillStyle = `rgba(220,226,255,${(0.45 + 0.2 * Math.sin(t * 2)) * h})`;
+    ctx.fillText(hint, W / 2, y + big * 3.1);
+  }
+  ctx.restore();
+}
+
+// ===== toucher =====
+let down = false, last = null, lastTap = { x: -1e4, y: 0, t: -9 }, touchedAt = 0, run = 0;
+cv.addEventListener('pointerdown', e => {
+  try { cv.setPointerCapture(e.pointerId); } catch (_) {}
+  const t = clock(), x = e.clientX, y = e.clientY;
+  if (t - lastTap.t < 0.32 && Math.hypot(x - lastTap.x, y - lastTap.y) < 50) { breaths.push({ x, y, t }); breathed = true; lastTap.t = -9; }
+  else lastTap = { x, y, t };
+  if (!touched) touchedAt = t;
+  touched = true; down = true; last = [x, y];
+  clearLine([last], 30, 0.55);
+});
+cv.addEventListener('pointermove', e => {
+  if (!down) return;
+  const p = [e.clientX, e.clientY];
+  clearLine([last, p], 30, 0.55);
+  run += Math.hypot(p[0] - last[0], p[1] - last[1]);
+  if (run > 380) { run = 0; slides.push({ x: p[0], y: p[1] + 12, r: 3 + Math.random() * 1.5, v: 0, stuck: 0.4, ph: Math.random() * 6 }); }
+  last = p;
+});
+const up = () => { down = false; };
+cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+addEventListener('contextmenu', e => e.preventDefault());
+
+addEventListener('resize', () => { clearTimeout(layout.r); layout.r = setTimeout(layout, 150); });
+layout();
+if (document.fonts) Promise.race([document.fonts.load('700 40px Caveat'), new Promise(r => setTimeout(r, 2500))]).then(prepText).catch(() => {});
+if (qs.has('wipe')) { clearLine([[W * 0.15, H * 0.62], [W * 0.5, H * 0.68], [W * 0.85, H * 0.6]], 30); touched = true; }
+if (qs.has('breath')) { breaths.push({ x: W / 2, y: H / 2, t: clock() - 0.6 }); }
+lastT = clock();
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
