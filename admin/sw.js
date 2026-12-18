@@ -1,0 +1,38 @@
+// Service worker de l'Atelier (portée : admin/ seulement, séparé de celui de son site).
+// view/<chemin du dépôt> → sert le fichier tel qu'il est sur GitHub (brouillons et file d'attente compris,
+// que GitHub Pages ne publie pas), avec le bon type, depuis la même origine : les œuvres s'affichent
+// comme sur son site (images, polices, canvas…).
+const CACHE = 'atelier-v1';
+const SHELL = ['./', 'index.html', 'admin.css', 'app.js', 'manifest.webmanifest', 'icon.svg'];
+const TYPES = { html: 'text/html', js: 'text/javascript', mjs: 'text/javascript', css: 'text/css', json: 'application/json', svg: 'image/svg+xml', txt: 'text/plain', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', woff2: 'font/woff2', woff: 'font/woff', ttf: 'font/ttf', mp3: 'audio/mpeg', ogg: 'audio/ogg', mp4: 'video/mp4', webm: 'video/webm' };
+
+self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => Promise.all(SHELL.map(f => c.add(f).catch(() => {}))))); self.skipWaiting(); });
+self.addEventListener('activate', e => {
+  e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n !== CACHE && n !== 'atelier-cfg').map(n => caches.delete(n)))));
+  self.clients.claim();
+});
+
+async function fromRepo(path) {
+  const cfg = await (await caches.open('atelier-cfg')).match(new URL('cfg', self.registration.scope));
+  if (!cfg) return new Response('Pas de jeton : ouvre l\'Atelier et connecte-toi.', { status: 401 });
+  const { owner, repo, branch, token } = await cfg.json();
+  const r = await fetch(`https://api.github.com/repos/${owner}/${repo}/contents/${path}?ref=${branch}`, {
+    cache: 'no-store', headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github.raw+json', 'X-GitHub-Api-Version': '2022-11-28' },
+  });
+  if (!r.ok) return new Response(`Introuvable : ${path}`, { status: r.status });
+  const ext = path.split('.').pop().toLowerCase();
+  const type = (TYPES[ext] || 'application/octet-stream') + (/^(text|application\/json)/.test(TYPES[ext] || '') ? '; charset=utf-8' : '');
+  return new Response(await r.arrayBuffer(), { headers: { 'Content-Type': type, 'Cache-Control': 'no-store' } });
+}
+
+self.addEventListener('fetch', e => {
+  if (e.request.method !== 'GET') return;
+  const url = new URL(e.request.url);
+  const view = new URL('view/', self.registration.scope);
+  if (url.href.startsWith(view.href)) { e.respondWith(fromRepo(decodeURIComponent(url.pathname.slice(view.pathname.length)))); return; }
+  if (!url.href.startsWith(self.registration.scope)) return;
+  e.respondWith(fetch(e.request, { cache: 'no-cache' }).then(r => {
+    if (r.ok) { const copy = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); }
+    return r;
+  }).catch(() => caches.match(e.request, { ignoreSearch: true })));
+});

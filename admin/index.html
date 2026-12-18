@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#15131f">
+<title>Atelier</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="stylesheet" href="admin.css">
+</head>
+<body>
+<header>
+  <h1 id="head">Atelier</h1>
+  <button id="refresh" class="icon" aria-label="Actualiser">↻</button>
+</header>
+
+<main>
+  <section id="tab-art" class="tab"></section>
+  <section id="tab-push" class="tab" hidden></section>
+  <section id="tab-more" class="tab" hidden></section>
+</main>
+
+<nav id="tabs">
+  <button data-tab="art" class="on"><b>🎨</b><span>Œuvres</span></button>
+  <button data-tab="push"><b>🔔</b><span>Notifs</span></button>
+  <button data-tab="more"><b>⚙️</b><span>Plus</span></button>
+</nav>
+
+<div id="viewer" hidden>
+  <div id="vbody"></div>
+  <div id="vbar">
+    <button id="vclose" class="icon" aria-label="Fermer">✕</button>
+    <span id="vtitle"></span>
+    <button id="vskip">⏭ sans intro</button>
+    <button id="vreload" class="icon" aria-label="Relancer">↻</button>
+  </div>
+</div>
+
+<div id="login" hidden>
+  <div class="card">
+    <h2>Connexion</h2>
+    <p>L'Atelier parle à GitHub avec <b>ton</b> jeton d'accès. Il reste uniquement sur ce téléphone.</p>
+    <details>
+      <summary>Créer le jeton (une seule fois)</summary>
+      <ol>
+        <li>github.com → photo de profil → <b>Settings</b> → <b>Developer settings</b> → <b>Personal access tokens</b> → <b>Fine-grained tokens</b> → <b>Generate new token</b>.</li>
+        <li>Nom : <i>Atelier</i>. Expiration : 1 an.</li>
+        <li><b>Repository access</b> : <i>Only select repositories</i> → <b>cute</b>.</li>
+        <li><b>Permissions</b> → Repository : <b>Contents</b> = Read and write, <b>Actions</b> = Read and write.</li>
+        <li>Generate → copie le jeton (github_pat_…) et colle-le ici.</li>
+      </ol>
+    </details>
+    <input id="tok" type="password" placeholder="github_pat_…" autocomplete="off">
+    <button id="tokok" class="main">Se connecter</button>
+    <p id="tokerr" class="err"></p>
+  </div>
+</div>
+
+<dialog id="dlg"><form method="dialog"><h3 id="dlgt"></h3><div id="dlgb"></div><menu><button value="">Annuler</button><button value="ok" class="main" id="dlgok">OK</button></menu></form></dialog>
+<div id="toast"></div>
+
+<script src="app.js"></script>
+</body>
+</html>

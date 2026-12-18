@@ -123,7 +123,8 @@ else if (cmd === 'list') {
 else if (cmd === 'publish') {
   const now = args.includes('--now');
   const limit = addDays(today(), 1);
-  const due = plan().filter((x, i) => (now && i === 0) || x.date <= limit);
+  const first = plan().sort((a, b) => a.showAt < b.showAt ? -1 : 1)[0]; // --now : la plus proche par date
+  const due = plan().filter(x => (now && x.id === first.id) || x.date <= limit);
   const out = v => process.env.GITHUB_OUTPUT && fs.appendFileSync(process.env.GITHUB_OUTPUT, `published=${v}\n`);
   if (!due.length) { const n = plan()[0]; console.log(n ? `Rien à publier. Prochaine : ${n.id} le ${n.showAt}.` : "File d'attente vide."); out(''); process.exit(0); }
   const live = liveIndex();

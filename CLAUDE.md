@@ -23,6 +23,16 @@ UI text and code comments are in French; the personal messages are in Moroccan d
   Push needs secrets `VAPID_PUBLIC`, `VAPID_PRIVATE`, `PUSH_SUBSCRIPTION`.
   Message choice: manual input > `push/planned.json` (`{"YYYY-MM-DD": "..."}`, UTC date) > "nouvelle surprise" if a piece appears today > `push/messages.json` rotation.
 
+## Atelier (owner's app)
+`admin/` → https://zbairimohammed21-lab.github.io/cute/admin/ : separate PWA ("Atelier") installed on the **owner's** phone only, never linked from her site.
+Talks to the GitHub API with a fine-grained token (repo cute, Contents + Actions read/write) kept in the phone's localStorage.
+- Œuvres: current / upcoming (same date logic as `art.mjs plan()`) / drafts / archive; full-screen preview; change date (edits `meta.json`);
+  queue/unqueue via `.github/workflows/atelier.yml`; "Maintenant" = `daily.yml` publier --now (earliest-dated pending piece).
+- Notifs: send now (`daily.yml` notifier + message), edit `push/planned.json` and `push/messages.json`.
+- Plus: her site now or at a date (`fleurs.html?at=`), recent Actions runs, token.
+- `admin/sw.js` (scope admin/) serves `admin/view/<repo path>` from the GitHub API so drafts/pending render same-origin. Bump `CACHE` when shell files change.
+- Locally open `/admin/index.html` (the preview server has no directory index).
+
 ## Testing
 `node tools/art.mjs preview` then `fleurs.html?preview=<id>` (any draft/pending/live piece, `&skip` jumps HTML pieces past their intro if they support it)
 or `fleurs.html?at=2026-12-18T06:00` (simulate the phone clock against live pieces). Headless Chrome can't go below ~500 px wide: screenshot at 500×1110.
