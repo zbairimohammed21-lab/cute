@@ -39,6 +39,7 @@ Talks to the GitHub API with a fine-grained token (repo cute, Contents + Actions
 - "Son site à une date": `admin/view/fleurs.html?at=…&plan=<base64 JSON [{id,type,showAt,dir:'_pending'}]>`; `stage.js` merges `plan` into the live list (served via the Atelier SW, which blanks `push.js`).
 - Icon shortcuts (manifest `shortcuts`): `?do=idea`, `?do=notif`.
 - Undo (Gmail style): deletions (notif, daily message, date, idea) and queue/unqueue apply locally at once and are sent to GitHub after 5 s (`withUndo` / `undoSave`; `save()` flushes a pending one first; leaving the app flushes too).
+- Apparence (Réglages): `admin/theme.js` (loaded in <head>) keeps mode auto/clair/sombre + accent colour in localStorage `atelier-theme`, sets `data-scheme` on <html> (CSS dark tokens hang on `:root[data-scheme="dark"]`, not on the media query) and the `--accent*` variables.
 - "Sa ville" + important dates → `moment.json` (public, served on her site; dates are copied on every save of `dates`). Viewer button ☀ "Simuler le moment" adds `phase`/`sky`/`day` params.
 
 ## Her site extras

@@ -15,7 +15,7 @@ const BRANCH = 'main';
 const SITE = `https://${OWNER}.github.io/${REPO}/`;
 const VAPID_PUBLIC = 'BMogyW3yP33RbNsvf-Ai08ahhK4E4J81bYpra3npVq27mPJFrc43Z0HNQLDwrXmn69tIEssQrdXVHJwhf7FoOB0';
 const NEW_ART_MSG = 'Une nouvelle surprise t\'attend 💌'; // même texte que push/send.mjs
-const APP_VERSION = '2026-12-18.3'; // affichée en bas des Réglages : permet de voir si l'app est à jour
+const APP_VERSION = '2026-12-18.4'; // affichée en bas des Réglages : permet de voir si l'app est à jour
 const FOLDER = { draft: '_drafts', pending: '_pending', live: 'live' };
 const FILES = {
   planned: ['push/planned.json', {}], messages: ['push/messages.json', []], sent: ['push/sent.json', {}],
@@ -179,7 +179,7 @@ async function runWorkflow(file, inputs, label) {
 
 // ---------- État ----------
 let S = null;
-const ui = { tab: sessionStorage.getItem('atelier-tab') || 'art', artSeg: 'up', ideasSeg: 'all', kind: 'art', cal: null, sel: todayL(), skip: false, moment: {} };
+const ui = { tab: sessionStorage.getItem('atelier-tab') || 'art', artSeg: 'up', ideasSeg: 'all', kind: 'art', cal: null, sel: todayL(), skip: false, moment: {}, themeMode: window.THEME?.get().mode || 'auto' };
 function cacheState() { try { localStorage.setItem('atelier-cache', JSON.stringify(S)); } catch (_) {} }
 
 async function load() {
@@ -431,6 +431,13 @@ function renderMore() {
   h += `<p class="footnote">${testMode() ? 'Activé : toutes ses notifications partent vers <b>ton</b> téléphone (il faut « Recevoir les alertes » activé). Elle ne reçoit rien.' : 'Pour essayer : toutes ses notifications partent vers ton téléphone au lieu du sien.'}</p>`;
   h += list([row({ lead: icoBox('globe', 'blue'), title: 'Fuseau horaire', trail: `<span class="row-trail">${esc(tz.split('/').pop().replace('_', ' '))}</span>`, act: 'tz' })]);
   h += '<p class="footnote">Les heures précises suivent le fuseau de son téléphone.</p>';
+  h += head('Apparence');
+  h += segmented('themeMode', [['auto', 'Auto'], ['light', 'Clair'], ['dark', 'Sombre']]);
+  if (window.THEME) {
+    const cur = THEME.get().accent, dark = document.documentElement.dataset.scheme === 'dark';
+    h += `<div class="list" style="margin-top:14px"><div class="swatches" role="group" aria-label="Couleur">${Object.entries(THEME.ACCENTS).map(([k, a]) => `<button class="swatch" data-act="accent" data-id="${k}" aria-pressed="${k === cur}" aria-label="${a.name}" style="--c:${a[dark ? 'd' : 'l'][1]}"><span>${ic('check')}</span></button>`).join('')}</div></div>`;
+  }
+  h += `<p class="footnote">Auto suit le réglage du téléphone. Couleur : ${esc(window.THEME ? THEME.ACCENTS[THEME.get().accent].name : 'Rose')}. Seulement sur ce téléphone.</p>`;
   h += head('Activité') + '<div id="runs"><div class="skeleton" style="height:150px"></div></div>';
   h += head('Compte');
   h += list([
@@ -881,6 +888,7 @@ async function act(a, id, el) {
       case 'alerts': return toggleAlerts(el);
       case 'tz': return tzSheet();
       case 'city': return citySheet();
+      case 'accent': haptic(6); THEME.set({ accent: id }); return renderScreen('more', false);
       case 'testmode': return el?.classList.contains('test-banner') ? showTab('more') : toggleTest();
       case 'site': return openViewer({ title: 'Son site, maintenant', url: SITE + 'fleurs.html' });
       case 'siteat': return siteAtSheet();
@@ -913,6 +921,7 @@ document.addEventListener('click', e => {
   if (seg) {
     const s = seg.closest('.segmented'), key = s.dataset.seg; if (ui[key] === seg.dataset.k) return;
     ui[key] = seg.dataset.k; haptic(4);
+    if (key === 'themeMode') { window.THEME?.set({ mode: ui[key] }); return renderScreen('more', false); }
     for (const b of s.querySelectorAll('button')) b.setAttribute('aria-pressed', b === seg);
     placeThumbs(s.parentElement);
     const body = document.querySelector(`[data-body="${key}"]`);
