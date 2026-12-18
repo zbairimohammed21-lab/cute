@@ -497,7 +497,7 @@ function formError(panel, msg) { const e = panel.querySelector('.form-error'); i
 // ---------- Aperçu plein écran ----------
 let current = null;
 function openViewer(p) {
-  current = p;
+  current = p; tellSW();
   const body = $('#vbody'); body.innerHTML = '';
   $('#vtitle').textContent = p.title || p.id;
   $('#vskip').hidden = p.type !== 'html' || !!p.url; $('#vskip').classList.toggle('on', ui.skip);
@@ -820,7 +820,13 @@ addEventListener('touchend', () => {
 });
 
 // ---------- Connexion ----------
+const cfgData = () => TOKEN ? { owner: OWNER, repo: REPO, branch: BRANCH, token: TOKEN } : null;
+// le service worker des aperçus a besoin du jeton : on le lui donne directement, et il peut aussi le demander
+function tellSW() { try { navigator.serviceWorker?.controller?.postMessage({ type: 'atelier-cfg', cfg: cfgData() }); } catch (_) {} }
+navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.type === 'atelier-cfg?' && e.ports[0]) e.ports[0].postMessage(cfgData() || {}); });
+navigator.serviceWorker?.addEventListener('controllerchange', tellSW);
 async function saveCfg() {
+  tellSW();
   try {
     const c = await caches.open('atelier-cfg');
     if (TOKEN) await c.put('cfg', new Response(JSON.stringify({ owner: OWNER, repo: REPO, branch: BRANCH, token: TOKEN })));

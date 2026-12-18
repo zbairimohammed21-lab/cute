@@ -2,7 +2,7 @@
 // view/<chemin du dépôt> → sert le fichier tel qu'il est sur GitHub (brouillons et file d'attente compris,
 // que GitHub Pages ne publie pas), avec le bon type, depuis la même origine : les œuvres s'affichent
 // comme sur son site (images, polices, canvas…).
-const CACHE = 'atelier-v2';
+const CACHE = 'atelier-v3';
 const SHELL = ['./', 'index.html', 'admin.css', 'app.js', 'manifest.webmanifest', 'icon.svg'];
 const TYPES = { html: 'text/html', js: 'text/javascript', mjs: 'text/javascript', css: 'text/css', json: 'application/json', svg: 'image/svg+xml', txt: 'text/plain', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', woff2: 'font/woff2', woff: 'font/woff', ttf: 'font/ttf', mp3: 'audio/mpeg', ogg: 'audio/ogg', mp4: 'video/mp4', webm: 'video/webm' };
 
@@ -12,14 +12,38 @@ self.addEventListener('activate', e => {
   self.clients.claim();
 });
 
+// Le jeton : en mémoire, sinon dans le cache 'atelier-cfg', sinon demandé à une fenêtre de l'Atelier ouverte.
+let CFG = null;
+function askWindows() {
+  return self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => new Promise(res => {
+    const mine = list.filter(w => w.url.startsWith(self.registration.scope));
+    if (!mine.length) return res(null);
+    let left = mine.length;
+    const t = setTimeout(() => res(null), 3000);
+    for (const w of mine) {
+      const ch = new MessageChannel();
+      ch.port1.onmessage = ev => { if (ev.data?.token) { clearTimeout(t); res(ev.data); } else if (!--left) { clearTimeout(t); res(null); } };
+      w.postMessage({ type: 'atelier-cfg?' }, [ch.port2]);
+    }
+  }));
+}
+async function getCfg() {
+  if (CFG?.token) return CFG;
+  try { const r = await (await caches.open('atelier-cfg')).match(new URL('cfg', self.registration.scope)); if (r) CFG = await r.json(); } catch (_) {}
+  if (!CFG?.token) CFG = await askWindows();
+  return CFG?.token ? CFG : null;
+}
+self.addEventListener('message', e => { if (e.data?.type === 'atelier-cfg') CFG = e.data.cfg || null; });
+
 async function fromRepo(path) {
-  const cfg = await (await caches.open('atelier-cfg')).match(new URL('cfg', self.registration.scope));
-  if (!cfg) return new Response('Pas de jeton : ouvre l\'Atelier et connecte-toi.', { status: 401 });
-  const { owner, repo, branch, token } = await cfg.json();
+  const cfg = await getCfg();
+  if (!cfg) return new Response('Pas de jeton : ouvre l\'Atelier et connecte-toi.', { status: 401, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+  const { owner, repo, branch, token } = cfg;
   const r = await fetch(`https://api.github.com/repos/${owner}/${repo}/contents/${path}?ref=${branch}`, {
     cache: 'no-store', headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github.raw+json', 'X-GitHub-Api-Version': '2022-11-28' },
   });
-  if (!r.ok) return new Response(`Introuvable : ${path}`, { status: r.status });
+  if (r.status === 401) CFG = null;
+  if (!r.ok) return new Response(`Introuvable : ${path} (${r.status})`, { status: r.status, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
   const ext = path.split('.').pop().toLowerCase();
   const type = (TYPES[ext] || 'application/octet-stream') + (/^(text|application\/json)/.test(TYPES[ext] || '') ? '; charset=utf-8' : '');
   return new Response(await r.arrayBuffer(), { headers: { 'Content-Type': type, 'Cache-Control': 'no-store' } });
