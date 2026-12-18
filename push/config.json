@@ -1,3 +1,4 @@
 {
-  "timezone": "Europe/Paris"
+  "timezone": "Europe/Paris",
+  "test": true
 }

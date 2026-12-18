@@ -9,6 +9,7 @@
 // DRY_RUN=1 : affiche le message sans rien envoyer.
 import * as webpush from 'web-push'; // web-push 4 : exports nommés seulement (pas de default)
 import { readFileSync } from 'node:fs';
+import { target } from './target.mjs';
 
 const read = f => { try { return JSON.parse(readFileSync(new URL(f, import.meta.url), 'utf8')); } catch { return null; } };
 const today = new Date().toISOString().slice(0, 10); // date UTC (07:00 UTC = matin au Maroc / en France)
@@ -20,9 +21,10 @@ const body = process.env.MESSAGE || planned[today] ||
 
 if (process.env.DRY_RUN) { console.log(`[${today}] ${body}`); process.exit(0); }
 
-const { VAPID_PUBLIC, VAPID_PRIVATE, PUSH_SUBSCRIPTION } = process.env;
-if (!VAPID_PUBLIC || !VAPID_PRIVATE || !PUSH_SUBSCRIPTION) {
-  console.log('Secrets manquants : rien à envoyer.');
+const { VAPID_PUBLIC, VAPID_PRIVATE } = process.env;
+const to = target();
+if (!VAPID_PUBLIC || !VAPID_PRIVATE || !to) {
+  console.log('Rien envoyé.');
   process.exit(0);
 }
 
@@ -30,8 +32,8 @@ webpush.setVapidDetails('mailto:noreply@users.noreply.github.com', VAPID_PUBLIC,
 
 try {
   await webpush.sendNotification(
-    JSON.parse(PUSH_SUBSCRIPTION),
-    JSON.stringify({ title: 'Pour toi 💌', body, url: 'https://zbairimohammed21-lab.github.io/cute/' }),
+    to.sub,
+    JSON.stringify({ title: to.title, body, url: 'https://zbairimohammed21-lab.github.io/cute/' }),
     { TTL: 60 * 60 * 12 },
   );
   console.log(`Notification envoyée : ${body}`);

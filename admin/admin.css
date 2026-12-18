@@ -332,3 +332,10 @@ input[type=date].field, input[type=time].field, input[type=datetime-local].field
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
 }
 @media (min-width: 900px) { main { padding-top: calc(64px + var(--safe-t)); } }
+
+/* Mode test (Notifications) */
+.test-banner {
+  display: flex; gap: 10px; align-items: flex-start; width: 100%; margin-top: 12px; padding: 12px 14px; text-align: left;
+  border: 0; border-radius: var(--radius-md); background: var(--orange-soft); color: var(--label); font: inherit; font-size: .9375rem; line-height: 1.35;
+}
+.test-banner .tb-ico { font-size: 1.1rem; line-height: 1.2; }

@@ -41,6 +41,7 @@ const P = {
   sparkles: '<path d="M9.94 15.5A2 2 0 0 0 8.5 14.06l-6.14-1.58a.5.5 0 0 1 0-.96L8.5 9.94A2 2 0 0 0 9.94 8.5l1.58-6.14a.5.5 0 0 1 .96 0l1.58 6.14a2 2 0 0 0 1.44 1.44l6.14 1.58a.5.5 0 0 1 0 .96L15.5 14.06a2 2 0 0 0-1.44 1.44l-1.58 6.14a.5.5 0 0 1-.96 0z"/>',
   heart: '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>',
   clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+  flask: '<path d="M10 2v7.527a2 2 0 0 1-.211.896L4.72 20.55a1 1 0 0 0 .9 1.45h12.76a1 1 0 0 0 .9-1.45l-5.069-10.127A2 2 0 0 1 14 9.527V2"/><path d="M8.5 2h7"/><path d="M7 16h10"/>',
   msg: '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>',
   undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
   zap: '<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>',
@@ -317,6 +318,7 @@ function renderPush() {
     <div class="eyebrow">${ic('bell')} Prochaine notification</div>
     <div class="hero-title" style="font-size:1.25rem;line-height:25px">${esc(n.text)}</div>
     <div class="hero-sub">${esc(n.label)} · ${esc(n.why.toLowerCase())}</div></div>`;
+  if (testMode()) h += `<button class="test-banner" data-act="testmode"><span class="tb-ico">🧪</span><span><b>Mode test</b> : les notifications arrivent sur ton téléphone, pas sur le sien.${alertsOn() ? '' : ' <b>Active « Recevoir les alertes » dans Réglages.</b>'}</span></button>`;
   h += head('Envoyer maintenant');
   h += `<div class="composer"><textarea class="field" id="sendtxt" rows="2" placeholder="Ton message… (vide = message automatique)" aria-label="Message à envoyer"></textarea>
     <button class="btn btn--prominent btn--block" data-act="sendnow" style="margin-top:6px">${ic('send')} Envoyer maintenant</button></div>`;
@@ -353,6 +355,14 @@ function renderIdeas() {
 }
 
 // ---------- Écran : Réglages ----------
+const testMode = () => !!S?.f.config.data?.test;
+async function toggleTest() {
+  const on = !testMode();
+  if (!on && !await confirmSheet({ title: 'Quitter le mode test ?', message: 'Ses notifications repartiront vers son téléphone.', ok: 'Réactiver pour elle' })) return renderAll(false);
+  haptic(6); hud('Enregistrement…', 'wait', 0);
+  await save('config', { ...S.f.config.data, test: on }, `Atelier : mode test ${on ? 'activé' : 'désactivé'}`);
+  hud(on ? 'Mode test activé 🧪' : 'Notifications réactivées pour elle 💌'); renderAll(false);
+}
 function alertsOn() { const e = S?.f.owner.data?.endpoint; return !!e && localStorage.getItem('atelier-sub') === e; }
 function renderMore() {
   const tz = S.f.config.data?.timezone || 'Europe/Paris';
@@ -366,6 +376,8 @@ function renderMore() {
     row({ lead: icoBox('clock', 'purple'), title: 'Voir son site à une date', act: 'siteat' }),
   ]);
   h += head('Notifications');
+  h += list([row({ tag: 'div', lead: icoBox('flask', 'orange'), title: 'Mode test', chev: false, trail: `<button class="switch" role="switch" aria-checked="${testMode()}" data-act="testmode" aria-label="Mode test"></button>` })]);
+  h += `<p class="footnote">${testMode() ? 'Activé : toutes ses notifications partent vers <b>ton</b> téléphone (il faut « Recevoir les alertes » activé). Elle ne reçoit rien.' : 'Pour essayer : toutes ses notifications partent vers ton téléphone au lieu du sien.'}</p>`;
   h += list([row({ lead: icoBox('globe', 'blue'), title: 'Fuseau horaire', trail: `<span class="row-trail">${esc(tz.split('/').pop().replace('_', ' '))}</span>`, act: 'tz' })]);
   h += '<p class="footnote">Les heures précises suivent le fuseau de son téléphone.</p>';
   h += head('Activité') + '<div id="runs"><div class="skeleton" style="height:150px"></div></div>';
@@ -621,6 +633,10 @@ async function planSheet(key, preset = {}) {
   await save('planned', Object.fromEntries(Object.entries(data).sort(([a], [b]) => a < b ? -1 : 1)), v === 'delete' ? `Atelier : notification du ${key} supprimée` : `Atelier : notification du ${v.k}`);
   hud(v === 'delete' ? 'Supprimée' : isPrecise(v.k) ? `Prévue ${fmtAt(v.k)}` : `Prévue ${relDay(v.k)} matin`);
   renderAll(false);
+  // heure précise dans moins de 90 min : on lance l'envoi tout de suite (GitHub met ~1 min à démarrer, puis attend
+  // la minute exacte) au lieu d'attendre le prochain passage planifié, souvent en retard
+  if (v !== 'delete' && isPrecise(v.k) && new Date(v.k) - Date.now() < 90 * 60e3)
+    gh('/actions/workflows/precise.yml/dispatches', { method: 'POST', body: JSON.stringify({ ref: BRANCH }) }).catch(() => hud('Lancement impossible, réessaie', 'bad', 3500));
 }
 
 async function msgSheet(idx) {
@@ -735,10 +751,14 @@ async function tzSheet() {
 async function siteAtSheet() {
   const v = await openSheet({
     title: 'Son site à une date', ok: 'Voir',
-    body: `<div class="form-group">${formRow('Date et heure', `<input class="field" type="datetime-local" name="at" value="${localNow()}">`)}</div><p class="footnote">Seules les œuvres déjà publiées apparaissent.</p>`,
+    body: `<div class="form-group">${formRow('Date et heure', `<input class="field" type="datetime-local" name="at" value="${localNow()}">`)}</div><p class="footnote">Avec les œuvres publiées et celles de la file, à leur date prévue.</p>`,
     onOk: panel => val(panel, '[name=at]') || false,
   });
-  if (v) openViewer({ title: `Son site, ${fmtAt(v)}`, url: SITE + 'fleurs.html?at=' + encodeURIComponent(v.slice(0, 16)) });
+  if (!v) return;
+  // son vrai site, servi depuis le dépôt par le service worker de l'Atelier, avec la file en plus
+  const extra = S.pending.map(p => ({ id: p.id, type: p.type, showAt: p.showAt, dir: '_pending' }));
+  const b64 = btoa(unescape(encodeURIComponent(JSON.stringify(extra))));
+  openViewer({ title: `Son site, ${fmtAt(v)}`, url: `view/fleurs.html?at=${encodeURIComponent(v.slice(0, 16))}&plan=${encodeURIComponent(b64)}` });
 }
 
 // ---------- Actions ----------
@@ -759,6 +779,7 @@ async function act(a, id, el) {
       case 'idea': return ideaSheet(id);
       case 'alerts': return toggleAlerts(el);
       case 'tz': return tzSheet();
+      case 'testmode': return el?.classList.contains('test-banner') ? showTab('more') : toggleTest();
       case 'site': return openViewer({ title: 'Son site, maintenant', url: SITE + 'fleurs.html' });
       case 'siteat': return siteAtSheet();
       case 'gh': return open(`https://github.com/${OWNER}/${REPO}`, '_blank');
@@ -852,6 +873,8 @@ $('#tokok').onclick = async () => {
 };
 
 // ---------- Démarrage ----------
+const DO = new URLSearchParams(location.search).get('do');
+if (DO) history.replaceState(null, '', location.pathname);
 (async () => {
   buildTabs();
   try { const c = JSON.parse(localStorage.getItem('atelier-cache')); if (c?.f && TOKEN) { S = c; S.pending = plan(); } } catch (_) {}
@@ -864,5 +887,8 @@ $('#tokok').onclick = async () => {
     if (!ctl || !ctl.scriptURL.includes('/admin/sw.js')) await Promise.race([new Promise(r => navigator.serviceWorker.addEventListener('controllerchange', r, { once: true })), new Promise(r => setTimeout(r, 2500))]);
   }
   if (!TOKEN) { $('#login').hidden = false; return; }
-  saveCfg(); load();
+  saveCfg(); await load();
+  // raccourcis de l'icône (appui long) : ?do=idea / ?do=notif
+  if (DO === 'idea') { showTab('ideas'); setTimeout(() => $('#ideatxt')?.focus(), 350); }
+  else if (DO === 'notif' && S) { showTab('push'); planSheet(null); }
 })();

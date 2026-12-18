@@ -1,10 +1,10 @@
 name: Notifications à l'heure
 
-# Toutes les 30 min : envoie à la minute près les messages "AAAA-MM-JJTHH:MM" de push/planned.json
+# Tous les quarts d'heure : envoie à la minute près les messages "AAAA-MM-JJTHH:MM" de push/planned.json
 # (voir push/precise.mjs). Ne fait presque rien quand aucun message n'approche.
 on:
   schedule:
-    - cron: '7,37 * * * *'
+    - cron: '7,22,37,52 * * * *'
   workflow_dispatch:
 
 permissions:
@@ -17,7 +17,7 @@ concurrency:
 jobs:
   send:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v5
       - id: check

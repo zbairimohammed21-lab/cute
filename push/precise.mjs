@@ -2,7 +2,7 @@
 //
 // push/planned.json : une clé "AAAA-MM-JJTHH:MM" (heure de son téléphone, fuseau de push/config.json)
 //   = message envoyé à cette minute-là. Les clés "AAAA-MM-JJ" seules restent pour le matin (send.mjs).
-// GitHub lance les tâches planifiées avec du retard : chaque passage prend les messages des 45 prochaines
+// GitHub lance les tâches planifiées avec du retard : chaque passage prend les messages des 90 prochaines
 // minutes, les réserve dans push/sent.json (commit), puis attend la minute exacte pour envoyer.
 // Un message en retard de moins de 6 h part tout de suite.
 //
@@ -10,11 +10,12 @@
 //   DRY_RUN=1                       affiche sans envoyer ni commiter
 import { readFileSync, writeFileSync } from 'node:fs';
 import { execSync } from 'node:child_process';
+import { target } from './target.mjs';
 
 const read = (f, d) => { try { return JSON.parse(readFileSync(new URL(f, import.meta.url), 'utf8')); } catch { return d; } };
 const write = (f, v) => writeFileSync(new URL(f, import.meta.url), JSON.stringify(v, null, 2) + '\n');
 const TZ = read('./config.json', {}).timezone || 'Europe/Paris';
-const LOOKAHEAD = 45 * 60e3, LATE = 6 * 3600e3;
+const LOOKAHEAD = 90 * 60e3, LATE = 6 * 3600e3;
 
 // "AAAA-MM-JJTHH:MM" dans le fuseau TZ → instant UTC (ms)
 export function toUTC(local, tz = TZ) {
@@ -52,10 +53,15 @@ write('./sent.json', sent);
 commit(`Notifications réservées : ${due.map(x => x.k).join(', ')}`);
 
 // 2. attendre la minute exacte, envoyer
-const { VAPID_PUBLIC, VAPID_PRIVATE, PUSH_SUBSCRIPTION } = process.env;
-let webpush = null;
+const { VAPID_PUBLIC, VAPID_PRIVATE } = process.env;
+let webpush = null, to = null;
 if (!dry) {
-  if (!VAPID_PUBLIC || !VAPID_PRIVATE || !PUSH_SUBSCRIPTION) { console.log('Secrets manquants.'); process.exit(1); }
+  to = target();
+  if (!VAPID_PUBLIC || !VAPID_PRIVATE || !to) {
+    console.log('Rien envoyé.');
+    for (const x of due) sent[x.k] = 'échec : pas de destinataire';
+    write('./sent.json', sent); commit('Notifications non envoyées (pas de destinataire)'); process.exit(1);
+  }
   webpush = await import('web-push');
   webpush.setVapidDetails('mailto:noreply@users.noreply.github.com', VAPID_PUBLIC, VAPID_PRIVATE);
 }
@@ -65,8 +71,8 @@ for (const x of due) {
   if (wait > 0) { console.log(`Attente de ${Math.round(wait / 1000)} s pour ${x.k}…`); await new Promise(r => setTimeout(r, wait)); }
   if (dry) { console.log(`[DRY] ${x.k} : ${x.body}`); continue; }
   try {
-    await webpush.sendNotification(JSON.parse(PUSH_SUBSCRIPTION),
-      JSON.stringify({ title: 'Pour toi 💌', body: x.body, url: 'https://zbairimohammed21-lab.github.io/cute/' }), { TTL: 60 * 60 * 12, urgency: 'high' });
+    await webpush.sendNotification(to.sub,
+      JSON.stringify({ title: to.title, body: x.body, url: 'https://zbairimohammed21-lab.github.io/cute/' }), { TTL: 60 * 60 * 12, urgency: 'high' });
     sent[x.k] = new Date().toISOString();
     console.log(`Envoyée : ${x.k} : ${x.body}`);
   } catch (err) {

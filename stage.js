@@ -53,15 +53,19 @@
     return ok.length ? ok[ok.length - 1] : items[0];
   }
 
+  // &plan=… (Atelier seulement) : œuvres de la file à ajouter à la simulation, [{id,type,showAt,dir}]
+  let extra = [];
+  try { if (qs.get('plan')) extra = JSON.parse(decodeURIComponent(escape(atob(qs.get('plan'))))); } catch (_) {}
+
   async function refresh(refetch) {
     if (refetch || !items.length) {
       try {
         const r = await fetch('art/live/index.json', { cache: 'no-cache' });
-        if (r.ok) items = (await r.json()).sort((a, b) => a.showAt < b.showAt ? -1 : 1);
+        if (r.ok) items = [...await r.json(), ...extra].sort((a, b) => a.showAt < b.showAt ? -1 : 1);
       } catch (_) { /* hors ligne : on garde la liste connue */ }
     }
     const it = current();
-    if (it) show(`art/live/${it.id}/`, it.type);
+    if (it) show(`art/${it.dir || 'live'}/${it.id}/`, it.type);
   }
 
   addEventListener('resize', () => { const pre = stage.querySelector('pre'); if (pre) fitAscii(pre); });
