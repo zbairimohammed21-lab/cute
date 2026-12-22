@@ -3,6 +3,9 @@
      Chaque vague monte, efface le sable et y laisse un nouveau message en se retirant.
      Elle peut écrire dans le sable avec son doigt (la mer attend qu'elle ait fini, l'efface, puis répond par un cœur),
      toucher le couple (cœurs), le ciel (mouette), la mer (éclats de lumière).
+     Chanson : le lecteur officiel YouTube (chaîne de l'artiste), dans une Dynamic Island en haut. Elle démarre seule si le
+     téléphone l'autorise, sinon au premier toucher n'importe où. Le lecteur reste visible tant qu'il joue (règle de YouTube) :
+     replier l'île met en pause, la rouvrir reprend.
      Images : plage.webp (la plage vide), couple.webp (nous deux + notre ombre, détourés).
      Tests : ?skip (premier message déjà écrit), ?t=13 (avance de 13 s), ?still (image figée) -->
 <html lang="fr">
@@ -15,17 +18,36 @@
   #s { position: absolute; inset: 0; margin: auto; height: 100%; max-width: 62vh; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; opacity: 0; transition: opacity 1.6s; }
   #s.on { opacity: 1; }
   canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  #m { position: absolute; left: 50%; top: max(10px, env(safe-area-inset-top)); width: 190px; height: 38px; margin-left: -95px; border-radius: 19px; background: #000; color: #fff; overflow: hidden; z-index: 2; opacity: 0; transform: translateY(-70px) scale(.6); box-shadow: 0 8px 26px rgba(50,25,10,.32);
+    font: 600 14px/1.25 -apple-system, "Segoe UI", Roboto, system-ui, sans-serif; cursor: pointer; transition: width .6s cubic-bezier(.3,1.35,.4,1), margin .6s cubic-bezier(.3,1.35,.4,1), height .6s cubic-bezier(.3,1.25,.4,1), border-radius .5s, transform .7s cubic-bezier(.3,1.35,.4,1), opacity .35s; }
+  #m.on { opacity: 1; transform: none; }
+  #m.big { width: 300px; height: 216px; margin-left: -150px; border-radius: 40px; cursor: default; }
+  #m iframe { position: absolute; left: 8px; top: 8px; width: 200px; height: 200px; border: 0; border-radius: 32px; opacity: 0; visibility: hidden; transition: opacity .3s, visibility 0s .3s; }
+  #m.big iframe { opacity: 1; visibility: visible; transition: opacity .45s .3s; }
+  #pill { position: absolute; inset: 0; display: flex; align-items: center; justify-content: space-between; padding: 0 14px; transition: opacity .25s .2s; }
+  #m.big #pill { opacity: 0; pointer-events: none; transition: opacity .15s; }
+  #side { position: absolute; left: 216px; right: 10px; top: 26px; bottom: 14px; display: flex; flex-direction: column; opacity: 0; pointer-events: none; transition: opacity .15s; }
+  #m.big #side { opacity: 1; pointer-events: auto; transition: opacity .4s .35s; }
+  #side span { font-weight: 500; font-size: 12px; color: #a9a9b0; margin: 3px 0 14px; }
+  #fold { margin-top: auto; align-self: center; width: 44px; height: 44px; border: 0; border-radius: 50%; background: #242428; color: #fff; padding: 12px; cursor: pointer; }
+  #fold svg { display: block; width: 20px; height: 20px; }
+  .eq { display: flex; align-items: center; gap: 2.5px; height: 18px; }
+  .eq i { width: 3px; height: 100%; border-radius: 2px; background: #ffb45e; transform: scaleY(.18); }
+  #m.play .eq i { animation: eq .9s ease-in-out infinite alternate; }
+  .eq i:nth-child(2) { animation-duration: .6s !important; } .eq i:nth-child(3) { animation-duration: .75s !important; } .eq i:nth-child(4) { animation-duration: .5s !important; } .eq i:nth-child(5) { animation-duration: .82s !important; }
+  @keyframes eq { to { transform: scaleY(1); } }
   #h { position: absolute; left: 0; right: 0; bottom: max(1.6%, env(safe-area-inset-bottom)); text-align: center; font: 600 22px Caveat, cursive; color: #fff3dc; text-shadow: 0 1px 6px rgba(70,35,10,.75); opacity: 0; transition: opacity 1.4s; pointer-events: none; }
   #h.on { opacity: .95; }
 </style>
 </head>
 <body>
-<div id="s"><canvas id="c"></canvas><canvas id="o"></canvas><div id="h"></div></div>
+<div id="s"><canvas id="c"></canvas><canvas id="o"></canvas><div id="m"><div id="pill"><b></b><div class="eq"><i></i><i></i><i></i><i></i><i></i></div></div><div id="side"><b></b><span></span><div class="eq"><i></i><i></i><i></i><i></i><i></i></div><button id="fold" aria-label="Replier et mettre en pause"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 15 6-6 6 6"/></svg></button></div></div><div id="h"></div></div>
 <script>
 {
 // ——— à personnaliser ———
 const MESSAGES = [['love u', 'rihab'], ['dima', 'bjouj'], '♥']; // une vague = un message (deux lignes, ou un cœur)
 const INDICE = 'écris dans le sable avec ton doigt';
+const CHANSON = { titre: 'Keep On Lying', artiste: 'Tame Impala', yt: 'FRbDkPsj0wk', debut: 2 * 60 + 14 }; // yt : vidéo officielle ; debut : en secondes
 const CYCLE = 16; // secondes entre deux vagues
 // ————————————————————————
 
@@ -78,7 +100,7 @@ vec2 sand(vec2 u){ float k = (u.y-${T0.toFixed(4)})/${(T1 - T0).toFixed(4)}; ret
 float mk(sampler2D s, vec2 q){ return (q.x<0.||q.x>1.||q.y<0.||q.y>1.) ? 0. : texture2D(s, q).r; }
 void main(){
   vec2 q = gl_FragCoord.xy / R; q.y = 1. - q.y;
-  vec2 u = V.xy + q*V.zw, uv = u + tilt*.004;
+  vec2 u = V.xy + q*V.zw, uv = u + tilt*.004; uv.y = abs(uv.y); // au-dessus de l'image : le ciel en miroir
   float per = max(0., uv.y-HZ), sh = shore(uv.x);
   vec3 c;
   vec2 gp = vec2((uv.x-.5)/(per+.07), 1./(per+.07)); // coordonnées au sol
@@ -188,11 +210,11 @@ function upload(i, src, alpha) {
 }
 
 // ——— cadrage : l'image remplit l'écran, le bas (nous deux) reste toujours visible ———
-let W = 1, H = 1, dpr = 1, V = [0, 0, 1, 1];
+let W = 1, H = 1, dpr = 1, V = [0, 0, 1, 1], V0 = 0, duck = 0;
 function view(w, h) { const r = w / h; return r <= IMG ? [(1 - r / IMG) / 2, 0, r / IMG, 1] : [0, (1 - IMG / r) * .8, 1, IMG / r]; }
 function resize() {
   W = S.clientWidth; H = S.clientHeight; dpr = Math.min(devicePixelRatio || 1, 2);
-  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); ov.width = cv.width; ov.height = cv.height; V = view(W, H);
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); ov.width = cv.width; ov.height = cv.height; V = view(W, H); V0 = V[1];
 }
 const toImg = (x, y) => [V[0] + x / W * V[2], V[1] + y / H * V[3]], toPx = (u, v) => [(u - V[0]) / V[2] * W, (v - V[1]) / V[3] * H];
 
@@ -270,6 +292,36 @@ S.addEventListener('pointermove', e => { if (down) for (const c of (e.getCoalesc
 for (const k of ['pointerup', 'pointercancel']) S.addEventListener(k, () => { down = false; pen = null; });
 addEventListener('deviceorientation', e => { if (e.gamma == null) return; const c = v => Math.max(-1, Math.min(1, v)); tilt[0] += (c(e.gamma / 25) - tilt[0]) * .08; tilt[1] += (c((e.beta - 45) / 35) * .5 - tilt[1]) * .08; });
 
+// ——— la chanson ———
+const M = $('m'), YT = 'https://www.youtube-nocookie.com'; let yt = null, ytOk = false, started = false, playing = false;
+const say = (func, ...args) => yt && yt.contentWindow && yt.contentWindow.postMessage(JSON.stringify({ event: 'command', func, args, id: 1, channel: 'widget' }), YT);
+const info = s => M.querySelector('span').textContent = s;
+let folded = false, opened = 0;
+function open() { M.classList.add('big'); folded = false; opened = 1; say('playVideo'); setTimeout(() => { if (!playing && !folded) info("touche l'écran"); }, 3500); }
+function fold() { folded = true; opened = 0; say('pauseVideo'); M.classList.remove('big'); }
+$('fold').addEventListener('click', e => { e.stopPropagation(); fold(); });
+M.addEventListener('pointerdown', e => { e.stopPropagation(); sound(); });
+M.addEventListener('click', () => { if (!M.classList.contains('big')) open(); });
+function song() {
+  yt = document.createElement('iframe'); yt.allow = 'autoplay; encrypted-media'; yt.title = CHANSON.titre + ', ' + CHANSON.artiste; yt.referrerPolicy = 'strict-origin-when-cross-origin';
+  yt.src = `${YT}/embed/${CHANSON.yt}?${new URLSearchParams({ start: CHANSON.debut, enablejsapi: 1, playsinline: 1, controls: 0, rel: 0, origin: location.origin })}`;
+  for (const b of M.querySelectorAll('b')) b.textContent = CHANSON.titre; info(CHANSON.artiste); M.append(yt);
+  const hello = setInterval(() => ytOk ? clearInterval(hello) : yt.contentWindow && yt.contentWindow.postMessage(JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }), YT), 400);
+  setTimeout(() => clearInterval(hello), 30000);
+}
+addEventListener('message', e => {
+  if (!yt || e.source !== yt.contentWindow || e.origin !== YT) return;
+  let d; try { d = JSON.parse(e.data); } catch { return; }
+  if (!ytOk) { ytOk = true; for (const n of ['onStateChange', 'onError']) say('addEventListener', n); setTimeout(() => M.classList.add('on'), 1200); setTimeout(() => { if (!opened && !folded) open(); }, 2900); }
+  const st = d.event === 'onStateChange' ? d.info : d.event === 'infoDelivery' && d.info ? d.info.playerState : null;
+  if (st === 1) { playing = true; info(CHANSON.artiste); setTimeout(() => { if (playing) started = true; }, 700); } else if (st === 2) playing = false;
+  else if (st === 0) { playing = false; say('seekTo', CHANSON.debut, true); say('playVideo'); } // fini : on reprend au même endroit
+  if (d.event === 'onError') { M.classList.remove('on', 'big'); playing = false; opened = 0; }
+  M.classList.toggle('play', playing);
+});
+// son bloqué au départ : le premier toucher la lance ; ensuite, une pause voulue reste une pause
+for (const k of ['pointerup', 'touchend', 'click']) addEventListener(k, () => { if (!started && !folded && opened) say('playVideo'); }, true);
+
 // ——— le bruit de la mer, fabriqué ici, qui suit les vagues (démarre au premier toucher) ———
 let ac = null, swash = null, tone = null;
 function sound() {
@@ -289,9 +341,10 @@ document.addEventListener('visibilitychange', () => { if (ac) document.hidden ? 
 let last = 0, nextGull = 3;
 function loop(now) {
   requestAnimationFrame(loop); const dt = Math.min(.05, (now - last) / 1000 || 0); last = now; if (!ready) return;
+  duck += ((opened ? 1 : 0) - duck) * Math.min(1, dt * 2.2); V[1] = V0 - .05 * duck; // l'île est ouverte : tout descend un peu, le soleil reste visible
   if (!still) step(dt);
   if (t > nextGull && !still) { gull(); if (Math.random() < .5) gull(); nextGull = t + 9 + Math.random() * 9; }
-  if (swash) { const p = w / CYCLE, a = surge(p); swash.gain.setTargetAtTime(.08 + a * .75, ac.currentTime, .25); tone.frequency.setTargetAtTime(p < .25 ? 600 + a * 2200 : 900 + a * 3600, ac.currentTime, .3); }
+  if (swash) { const p = w / CYCLE, a = surge(p); swash.gain.setTargetAtTime((.08 + a * .75) * (playing ? .3 : 1), ac.currentTime, .25); tone.frequency.setTargetAtTime(p < .25 ? 600 + a * 2200 : 900 + a * 3600, ac.currentTime, .3); }
   render(cv.width, cv.height, V); overlay(dt);
 }
 // fond d'écran : nous deux, le message bien visible, sans mouettes
@@ -315,7 +368,7 @@ addEventListener('resize', resize); resize();
   start(); cv.addEventListener('webglcontextlost', e => { e.preventDefault(); ready = false; }); cv.addEventListener('webglcontextrestored', () => { start(); ready = true; });
   write(A, null); write(B, nextMsg());
   const jump = qs.has('t') ? +qs.get('t') : qs.has('skip') || still ? CYCLE * .7 : 0; for (let i = 0; i < jump * 20; i++) step(.05);
-  ready = true; S.classList.add('on');
+  ready = true; S.classList.add('on'); song();
 })().catch(e => console.error(e));
 requestAnimationFrame(loop);
 }
