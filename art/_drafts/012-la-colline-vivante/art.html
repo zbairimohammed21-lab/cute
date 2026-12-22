@@ -214,12 +214,12 @@ cg.addEventListener('webglcontextrestored', () => { initGL(); layout(); });
 
 // ===== la chanson, dans l'île =====
 const isle = document.getElementById('isle'), au = new Audio(), bars = [...document.querySelectorAll('#eq i')], prog = document.querySelector('#bar i'), ico = document.querySelector('#pp path');
-let song = false, env = null, level = 0, wants = false, isleT = 0, isleOn = false;   // env : volume du morceau, 20 fois par seconde
+let song = false, env = null, level = 0, wants = false, stopped = false, isleT = 0, isleOn = false;   // env : volume du morceau, 20 fois par seconde
 isle.querySelector('b').textContent = CHANSON.titre; const sub = isle.querySelector('span');
 document.getElementById('more').href = CHANSON.lien;
 document.getElementById('cover').style.backgroundImage = `url("${CHANSON.pochette}"), linear-gradient(135deg, #e8956b, #6d3d5c)`;
 const shape = (s, ms) => { isle.classList.toggle('notif', s === 'notif'); isle.classList.toggle('big', s === 'big'); clearTimeout(isleT); if (ms) isleT = setTimeout(() => shape(''), ms); };
-const showState = () => { ico.setAttribute('d', au.paused ? 'M7 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 7 4.5z' : 'M6 4h4v16H6zM14 4h4v16h-4z'); sub.textContent = au.paused && !isle.classList.contains('big') ? CHANSON.artiste + ' · touche pour écouter' : CHANSON.artiste; };
+const showState = () => { ico.setAttribute('d', au.paused ? 'M7 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 7 4.5z' : 'M6 4h4v16H6zM14 4h4v16h-4z'); sub.textContent = au.paused && !isle.classList.contains('big') ? CHANSON.artiste + (stopped ? '' : ' · touche l\'écran') : CHANSON.artiste; };
 const playSong = async () => { wants = true; try { await au.play(); return true; } catch (_) { wants = false; return false; } };
 (async () => {
   const get = async u => { const r = await fetch(u); if (!r.ok) throw 0; return r.arrayBuffer(); };
@@ -233,13 +233,16 @@ const playSong = async () => { wants = true; try { await au.play(); return true;
   } catch (_) {}
 })();
 for (const k of ['play', 'pause']) au.addEventListener(k, showState);
+// La chanson part toute seule. Si le navigateur attend un toucher, le premier suffit, n'importe où (herbe, ciel, île…) ;
+// un toucher fait avant, pendant « tourne ton téléphone », compte aussi. Une pause voulue reste une pause.
+for (const k of ['pointerup', 'touchend', 'click', 'keydown']) addEventListener(k, () => { if (isleOn && song && au.paused && !stopped) playSong(); }, true);
 for (const k of ['pointerdown', 'pointermove', 'pointerup']) isle.addEventListener(k, e => e.stopPropagation());   // toucher l'île ne touche pas la colline
 isle.addEventListener('click', async e => {
   e.stopPropagation();
-  if (e.target.closest('#more')) { au.pause(); wants = false; return; }
-  if (e.target.closest('#pp')) { if (au.paused) await playSong(); else { wants = false; au.pause(); } shape('big', 5000); showState(); return; }
+  if (e.target.closest('#more')) { stopped = true; au.pause(); wants = false; return; }
+  if (e.target.closest('#pp')) { if (au.paused) { stopped = false; await playSong(); } else { stopped = true; wants = false; au.pause(); } shape('big', 5000); showState(); return; }
   if (isle.classList.contains('big')) { shape(''); showState(); return; }
-  if (au.paused) await playSong();
+  if (au.paused && !stopped) await playSong();
   shape('big', 5000); showState();
 });
 document.addEventListener('visibilitychange', () => { if (document.hidden) au.pause(); else if (wants) playSong(); });
