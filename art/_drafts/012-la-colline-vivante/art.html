@@ -40,7 +40,7 @@
 <script>
 (async () => {
 // ===== À personnaliser =====
-const LUCIOLES = 'kanbghik';                     // écrit par les lucioles, la nuit
+const LUCIOLES = 'dima bjouj';                    // écrit par les lucioles, la nuit
 const INDICE = 'touche l\'herbe, le ciel, nous deux…';
 // ===========================
 const IW = 1289, IH = 768;                       // taille des images d'origine
@@ -353,29 +353,46 @@ function drawHearts(t) {
 }
 // --- lucioles : elles sortent de l'herbe la nuit, suivent le doigt, et écrivent un mot dans le ciel ---
 let word = [];
-function prepWord() {
-  const c = document.createElement('canvas'); c.width = 640; c.height = 200; const g = c.getContext('2d', { willReadFrequently: true });
-  g.font = '700 150px Caveat,"Segoe Script",cursive'; const k = Math.min(1, 610 / g.measureText(LUCIOLES).width); g.font = `700 ${150 * k}px Caveat,"Segoe Script",cursive`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(LUCIOLES, 320, 95);
-  const d = g.getImageData(0, 0, 640, 200).data, all = []; for (let y = 0; y < 200; y += 2) for (let x = 0; x < 640; x += 2) if (d[(y * 640 + x) * 4 + 3] > 150) all.push([x, y]);
-  // points bien répartis : on garde ceux qui ne sont pas trop proches
-  word = []; for (let i = all.length; i--;) { const j = Math.random() * (i + 1) | 0; [all[i], all[j]] = [all[j], all[i]]; }
-  for (const p of all) if (word.length < 210 && !word.some(q => Math.hypot(q[0] - p[0], q[1] - p[1]) < 9.5)) word.push(p);
-  word = word.map(([x, y]) => [895 + (x - 320) * .5, 278 + (y - 100) * .5]);
+function prepWord() {   // un mot par ligne ; on ne garde que le trait central des lettres, comme une écriture de lumière
+  const lines = LUCIOLES.split(' '), F = px => `700 ${px}px Caveat,"Segoe Script",cursive`, w = 340, lh = 84, hh = lh * lines.length + 50;
+  const c = document.createElement('canvas'); c.width = w; c.height = hh; const g = c.getContext('2d', { willReadFrequently: true });
+  g.font = F(112); const px = 112 * Math.min(1, 310 / Math.max(...lines.map(l => g.measureText(l).width))); g.font = F(px); g.textAlign = 'center'; g.textBaseline = 'middle';
+  lines.forEach((l, n) => g.fillText(l, w / 2, 25 + lh * (n + .5)));
+  const d = g.getImageData(0, 0, w, hh).data, m = new Uint8Array(w * hh); for (let k = 0; k < m.length; k++) m[k] = d[k * 4 + 3] > 120 ? 1 : 0;
+  for (let go = true; go;) {   // amincissement (Zhang-Suen)
+    go = false;
+    for (const st of [0, 1]) {
+      const del = [];
+      for (let y = 1; y < hh - 1; y++) for (let x = 1; x < w - 1; x++) {
+        const o = y * w + x; if (!m[o]) continue;
+        const p = [m[o - w], m[o - w + 1], m[o + 1], m[o + w + 1], m[o + w], m[o + w - 1], m[o - 1], m[o - w - 1]], b = p.reduce((s, v) => s + v, 0);
+        let a = 0; for (let k = 0; k < 8; k++) if (!p[k] && p[(k + 1) % 8]) a++;
+        if (b > 1 && b < 7 && a === 1 && (st ? !(p[0] && p[2] && p[6]) && !(p[0] && p[4] && p[6]) : !(p[0] && p[2] && p[4]) && !(p[2] && p[4] && p[6]))) del.push(o);
+      }
+      for (const o of del) { m[o] = 0; go = true; }
+    }
+  }
+  const all = []; for (let k = 0; k < m.length; k++) if (m[k]) all.push([k % w, k / w | 0]);
+  for (let gap = 4.6; gap < 12; gap += .4) {   // points réguliers le long du trait, autant que de lucioles
+    word = []; for (const p of all) if (!word.some(q => Math.hypot(q[0] - p[0], q[1] - p[1]) < gap)) word.push(p);
+    if (word.length <= flies.length - 55) break;
+  }
+  word = word.sort(() => Math.random() - .5).map(([x, y]) => [893 + (x - w / 2) * .95, 278 + (y - hh / 2) * .95]);
 }
 document.fonts?.load('700 40px Caveat').catch(() => {}).then(prepWord); 
 const flies = Array.from({ length: 265 }, (_, i) => { const x = rnd(180, 1140); return { x, y: Math.min(700, ridgeAt(x) + rnd(-95, 170)), p: rnd(0, 7), q: rnd(0, 7), w: rnd(.3, .9), r: rnd(2.6, 5), l: rnd(0, 2.2), amb: i < 55, ox: 0, oy: 0 }; });
 function drawFlies(t, dt) {
   if (night < .05) return;
-  const u = S / 412, W2 = hour, fit = clamp((cam.vw / 2 - 80) / 325, .4, 1);   // le mot tient dans l'écran, même moins large fx.globalCompositeOperation = 'lighter';
+  const u = S / 412, W2 = hour, fit = clamp((cam.vw / 2 - 80) / 325, .4, 1), mid = Math.max(278, cam.cy + cam.py - cam.vh / 2 + 16 + 98 * fit);   // le mot tient dans l'écran, même moins large fx.globalCompositeOperation = 'lighter';
   for (let i = 0; i < flies.length; i++) {
     const f = flies[i], tg = word[i - 55], k = tg ? ease((W2 - 27 - f.l) / 4) * (1 - ease((W2 - 44 - f.l) / 4)) : 0;
     const born = f.amb ? night : k > 0 ? Math.min(1, k * 4) : 0; if (born <= 0) continue;
     let ix = f.x + Math.sin(t * f.w + f.p) * 34 + Math.sin(t * f.w * 2.3 + f.q) * 10, iy = f.y + Math.cos(t * f.w * .8 + f.q) * 20;
-    if (k > 0) { ix = mix(ix, 731 + (tg[0] - 731) * fit + Math.sin(t * 2 + f.p) * .7, k); iy = mix(iy, 278 + (tg[1] - 278) * fit + Math.cos(t * 1.7 + f.q) * .7, k) - Math.sin(k * Math.PI) * 30; }
+    if (k > 0) { ix = mix(ix, 731 + (tg[0] - 731) * fit + Math.sin(t * 2 + f.p) * .7, k); iy = mix(iy, mid + (tg[1] - 278) * fit + Math.cos(t * 1.7 + f.q) * .7, k) - Math.sin(k * Math.PI) * 30; }
     let [x, y] = toScreen(ix, iy);
     const gx = fingerAt && k < .1 ? (fingerAt[0] + Math.cos(t * 2 * f.w + f.p) * 38 * u - x) * .8 : 0, gy = fingerAt && k < .1 ? (fingerAt[1] + Math.sin(t * 2.4 * f.w + f.q) * 38 * u - y) * .8 : 0;
     f.ox = mix(f.ox, gx, dt * 1.6); f.oy = mix(f.oy, gy, dt * 1.6); x += f.ox; y += f.oy;
-    const pulse = k > .8 ? .8 + .2 * Math.sin(t * 3 + f.p) : .35 + .65 * Math.pow(.5 + .5 * Math.sin(t * 1.6 * f.w + f.p * 3), 2), r = f.r * u * (k > 0 ? mix(1.9, 1.15 * fit * fit, k) : 1.9);
+    const pulse = k > .8 ? .8 + .2 * Math.sin(t * 3 + f.p) : .35 + .65 * Math.pow(.5 + .5 * Math.sin(t * 1.6 * f.w + f.p * 3), 2), r = f.r * u * (k > 0 ? mix(1.9, 1 * fit, k) : 1.9);
     fx.globalAlpha = born * pulse; fx.drawImage(FLY, x - r * 2, y - r * 2, r * 4, r * 4);
   }
   fx.globalAlpha = 1; fx.globalCompositeOperation = 'source-over';
