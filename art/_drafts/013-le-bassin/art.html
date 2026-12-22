@@ -11,15 +11,32 @@
   canvas { display: block; width: 100%; height: 100%; touch-action: none; }
   #aide { position: fixed; left: 0; right: 0; bottom: 15%; text-align: center; font: italic 17px/1.4 Georgia, 'Noto Serif', serif; color: #ffe9c9; text-shadow: 0 0 6px #021019, 0 0 14px #021019, 0 1px 2px #021019; opacity: 0; transition: opacity 1.2s; pointer-events: none; }
   #aide.on { opacity: .95; }
+  /* l'île : notification, puis petite pastille ; on la touche pour voir la chanson et la mettre en pause */
+  #ile { position: fixed; left: 50%; top: 9px; width: 112px; height: 32px; transform: translate(-50%, -300%) scale(.6); border-radius: 32px; background: #000; color: #fff; overflow: hidden; cursor: pointer; font-family: Roboto, -apple-system, "Segoe UI", sans-serif; box-shadow: 0 4px 18px rgba(0, 0, 0, .45); transition: all .55s cubic-bezier(.3, 1.3, .45, 1); touch-action: manipulation; }
+  #ile.la { transform: translate(-50%, 0); } #ile.notif { width: 260px; height: 52px; } #ile.grand { width: 300px; height: 76px; }
+  #ile > * { position: absolute; transition: all .45s cubic-bezier(.3, 1.2, .45, 1); }
+  #poch { left: 6px; top: 5px; width: 22px; height: 22px; border-radius: 6px; } .notif #poch { left: 9px; top: 9px; width: 34px; height: 34px; } .grand #poch { left: 13px; top: 13px; width: 50px; height: 50px; }
+  #titre { left: 54px; top: 8px; right: 44px; opacity: 0; white-space: nowrap; line-height: 1.3; } .grand #titre { left: 76px; top: 12px; right: 60px; } .notif #titre, .grand #titre { opacity: 1; }
+  #titre b, #titre span { display: block; overflow: hidden; text-overflow: ellipsis; } #titre b { font-size: 14px; font-weight: 600; } #titre span { font-size: 12px; color: rgba(255, 255, 255, .66); }
+  #eq { right: 12px; top: 50%; width: 19px; height: 16px; margin-top: -8px; display: flex; justify-content: space-between; } .notif #eq { right: 17px; } .grand #eq { opacity: 0; }
+  #eq i { width: 2.6px; border-radius: 9px; background: linear-gradient(#ffe0a0, #f2866a); transform: scaleY(.16); }
+  #barre { left: 76px; right: 62px; bottom: 13px; height: 3px; border-radius: 9px; background: rgba(255, 255, 255, .22); overflow: hidden; opacity: 0; } .grand #barre { opacity: 1; } #barre i { display: block; height: 100%; background: #fff; transform-origin: 0 50%; transform: scaleX(0); }
+  #pause { right: 8px; top: 50%; width: 46px; height: 46px; margin-top: -23px; padding: 11px; border: 0; background: none; color: #fff; opacity: 0; pointer-events: none; } .grand #pause { opacity: 1; pointer-events: auto; } #pause svg { display: block; width: 100%; fill: currentColor; }
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
 <div id="aide"></div>
+<div id="ile" role="button" aria-label="Chanson">
+  <svg id="poch" viewBox="0 0 50 50"><rect width="50" height="50" fill="#14264c"/><path d="M10 10h30v30H10z" fill="#0f7c86"/><path d="M25 3.8 46.2 25 25 46.2 3.8 25z" fill="#0f7c86"/><path d="M16 16h18v18H16z" fill="#efe3c8"/><path d="M25 12.3 37.7 25 25 37.7 12.3 25z" fill="#efe3c8"/><circle cx="25" cy="25" r="6" fill="#dc9a3a"/></svg>
+  <div id="titre"><b></b><span></span></div><div id="eq"><i></i><i></i><i></i><i></i></div><div id="barre"><i></i></div>
+  <button id="pause" aria-label="Lecture ou pause"><svg viewBox="0 0 24 24"><path/></svg></button>
+</div>
 <script>
 // ---------- à personnaliser ----------
 const MOTS = ['توحشتك'];      // un mot par cérémonie, à tour de rôle
 const COMBIEN = 7;            // lanternes avant la surprise
+const CHANSON = { titre: 'بنت السلطان', artiste: 'Freeklane', fichier: 'chanson.mp3', volume: .62 };   // du début à 0:57 (sans le blanc du début), fondus déjà dans le fichier, en boucle
 const AIDE = ["pose ton doigt sur l'eau…", 'laisse-le posé un instant…'];
 
 // ---------- outils ----------
@@ -423,28 +440,50 @@ function rendre() {
 }
 
 // ---------- son : fontaine, gouttes et qanoun, tout est synthétisé ----------
-let ac = null, sortie, salle; const GAMME = [293.66, 369.99, 392, 440, 466.16, 587.33, 554.37], cordes = {};
+let ac = null, sortie, salle; const GAMME = [220, 329.63, 440, 493.88, 659.26, 880, 987.77], cordes = {};
 function son() {
   if (ac) { if (ac.state === 'suspended') ac.resume(); return; }
   try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch { return; }
   const sr = ac.sampleRate; sortie = ac.createGain(); sortie.gain.value = .8; sortie.connect(ac.destination); salle = ac.createConvolver(); const ir = ac.createBuffer(2, sr * 2.4, sr); for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 3.2); } salle.buffer = ir; const g = ac.createGain(); g.gain.value = .34; salle.connect(g); g.connect(sortie);
   const n = sr * 4 | 0, b = ac.createBuffer(1, n, sr), d = b.getChannelData(0); let e = 0; for (let i = 0; i < n; i++) { e += (Math.random() * 2 - 1 - e) * .5; d[i] = e; }
   for (let k = 0; k < 150; k++) { const o = Math.random() * n | 0, f = 500 + Math.random() * 1500, a = .05 + Math.random() * .22; for (let i = 0; i < sr * .05; i++) d[(o + i) % n] += Math.sin(i / sr * TAU * (f + i * .12)) * a * Math.exp(-i / sr * 90) * Math.min(1, i / 40); }
-  const s = ac.createBufferSource(), f = ac.createBiquadFilter(), v = ac.createGain(); s.buffer = b; s.loop = true; f.type = 'bandpass'; f.frequency.value = 950; f.Q.value = .5; v.gain.value = 0; v.gain.linearRampToValueAtTime(.085, ac.currentTime + 3); s.connect(f); f.connect(v); v.connect(sortie); v.connect(salle); s.start();
+  const s = ac.createBufferSource(), f = ac.createBiquadFilter(), v = ac.createGain(); s.buffer = b; s.loop = true; f.type = 'bandpass'; f.frequency.value = 950; f.Q.value = .5; v.gain.value = 0; v.gain.linearRampToValueAtTime(.05, ac.currentTime + 3); s.connect(f); f.connect(v); v.connect(sortie); v.connect(salle); s.start(); chanter();
 }
 function corde(f, quand = 0, vol = .5) {
-  if (!ac) return; const sr = ac.sampleRate; if (!cordes[f]) { const N = Math.round(sr / f), n = sr * 2.6 | 0, b = ac.createBuffer(1, n, sr), d = b.getChannelData(0); let p = 0; for (let i = 0; i < N; i++) { p = mix(p, Math.random() * 2 - 1, .62); d[i] = p; } for (let i = N; i < n; i++) d[i] = (d[i - N] + (i > N ? d[i - N - 1] : 0)) * .4985; for (let i = n - 2000; i < n; i++) d[i] *= (n - i) / 2000; cordes[f] = b; }
+  if (ac?.state !== 'running') return; const sr = ac.sampleRate; if (!cordes[f]) { const N = Math.round(sr / f), n = sr * 2.6 | 0, b = ac.createBuffer(1, n, sr), d = b.getChannelData(0); let p = 0; for (let i = 0; i < N; i++) { p = mix(p, Math.random() * 2 - 1, .62); d[i] = p; } for (let i = N; i < n; i++) d[i] = (d[i - N] + (i > N ? d[i - N - 1] : 0)) * .4985; for (let i = n - 2000; i < n; i++) d[i] *= (n - i) / 2000; cordes[f] = b; }
   const s = ac.createBufferSource(), g = ac.createGain(); s.buffer = cordes[f]; g.gain.value = vol; s.connect(g); g.connect(sortie); g.connect(salle); s.start(ac.currentTime + quand);
 }
-const note = i => { corde(GAMME[i % 7], 0, .5); corde(GAMME[i % 7] * 2, .05, .14); };
-function melodie(t0) { const m = [[0, 0], [1, .42], [2, .84], [3, 1.26], [4, 1.9], [3, 2.3], [2, 2.7], [3, 3.3], [5, 4.1], [4, 4.9], [3, 5.3], [2, 5.7], [1, 6.3], [2, 6.8], [1, 7.3], [0, 8.1]]; for (const [n, t] of m) { corde(GAMME[n], t0 + t, .42); if (n === 0 || n === 5) corde(GAMME[n] / 2, t0 + t + .03, .3); } }
-function plouf(x, f = 1) { if (!ac) return; const t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain(), h = 420 + Math.random() * 380; o.frequency.setValueAtTime(h, t); o.frequency.exponentialRampToValueAtTime(h * 2.1, t + .09); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.13 * f, t + .008); g.gain.exponentialRampToValueAtTime(.0005, t + .2); o.connect(g); g.connect(sortie); g.connect(salle); o.start(t); o.stop(t + .22); }
+const note = i => { corde(GAMME[i % 7], 0, .34); corde(GAMME[i % 7] * 2, .05, .08); };
+function melodie(t0) { GAMME.forEach((f, i) => corde(f, t0 + i * .3, .26)); }   // un arpège discret, la chanson porte le moment
+function plouf(x, f = 1) { if (ac?.state !== 'running') return; const t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain(), h = 420 + Math.random() * 380; o.frequency.setValueAtTime(h, t); o.frequency.exponentialRampToValueAtTime(h * 2.1, t + .09); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.13 * f, t + .008); g.gain.exponentialRampToValueAtTime(.0005, t + .2); o.connect(g); g.connect(sortie); g.connect(salle); o.start(t); o.stop(t + .22); }
 document.addEventListener('visibilitychange', () => { if (ac) document.hidden ? ac.suspend() : ac.resume(); });
+
+// ---------- la chanson, dans l'île ----------
+const ile = document.getElementById('ile'), traits = [...document.querySelectorAll('#eq i')], barre = document.querySelector('#barre i'), icone = document.querySelector('#pause path'), sous = document.querySelector('#titre span');
+document.querySelector('#titre b').textContent = CHANSON.titre;
+let morceau = null, source = null, gain = null, oreille = null, bandes = null, debut = 0, place = 0, arret = false, ileT = 0;
+const joue = () => !!source && ac?.state === 'running', forme = (f, ms) => { ile.classList.toggle('notif', f === 'notif'); ile.classList.toggle('grand', f === 'grand'); clearTimeout(ileT); if (ms) ileT = setTimeout(forme, ms, ''); };
+const affiche = () => { const j = joue(); icone.setAttribute('d', j ? 'M6 4h4v16H6zM14 4h4v16h-4z' : 'M7 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 7 4.5z'); sous.textContent = CHANSON.artiste + (j || arret ? '' : " · touche l'écran"); };
+function chanter() {
+  if (!ac || !morceau || source || arret) return; source = ac.createBufferSource(); source.buffer = morceau; source.loop = true; gain = ac.createGain(); oreille = ac.createAnalyser(); oreille.fftSize = 256; oreille.smoothingTimeConstant = .7; bandes = new Uint8Array(128);
+  gain.gain.setValueAtTime(0, ac.currentTime); gain.gain.linearRampToValueAtTime(CHANSON.volume, ac.currentTime + .25); source.connect(gain); gain.connect(oreille); oreille.connect(sortie); source.start(0, place); debut = ac.currentTime - place; affiche();
+}
+function taire() { if (!source) return; place = (ac.currentTime - debut) % morceau.duration; const s = source; gain.gain.setTargetAtTime(0, ac.currentTime, .05); s.stop(ac.currentTime + .3); source = null; affiche(); }
+ile.addEventListener('click', e => { if (e.target.closest('#pause')) { if (joue()) { arret = true; taire(); } else { arret = false; son(); chanter(); } affiche(); forme('grand', 5000); } else forme(ile.classList.contains('grand') ? '' : 'grand', 5000); });
+function danser() {
+  const j = joue(); if (j) oreille.getByteFrequencyData(bandes);
+  traits.forEach((b, i) => b.style.transform = `scaleY(${j ? clamp(Math.pow(bandes[[2, 6, 14, 28][i]] / 235, 2) * 1.1, .16, 1).toFixed(2) : .16})`); if (j && ile.classList.contains('grand')) barre.style.transform = `scaleX(${((ac.currentTime - debut) % morceau.duration / morceau.duration).toFixed(3)})`;
+}
+async function preparerChanson() {
+  try { son(); if (!ac) return; ac.addEventListener('statechange', affiche); const r = await fetch(CHANSON.fichier); if (!r.ok) return; morceau = await ac.decodeAudioData(await r.arrayBuffer()); chanter(); affiche(); setTimeout(() => { ile.classList.add('la'); forme('notif', 6000); }, 500); } catch (e) { console.warn('chanson indisponible', e); }   // sans elle, le bassin marche quand même
+}
+// Elle part toute seule si le téléphone l'autorise ; sinon au premier toucher. Android ne débloque le son qu'au moment où le doigt se lève.
+for (const k of ['pointerdown', 'pointerup', 'touchend', 'click']) addEventListener(k, () => { if (!document.hidden) son(); }, true);
 
 // ---------- le doigt ----------
 const pos = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * W, (e.clientY - r.top) / r.height * H]; };
 cv.addEventListener('pointerdown', e => {
-  e.preventDefault(); son(); const [x, y] = pos(e); try { cv.setPointerCapture(e.pointerId); } catch {} doigts.set(e.pointerId, { x, y, ax: x, ay: y, t: 0, fixe: 0, l: null, faite: false, der: performance.now() });
+  e.preventDefault(); const [x, y] = pos(e); try { cv.setPointerCapture(e.pointerId); } catch {} doigts.set(e.pointerId, { x, y, ax: x, ay: y, t: 0, fixe: 0, l: null, faite: false, der: performance.now() });
   if (bassin(x, y) < 0) { onde(x, y, 1, 10); plouf(x); coups = coups.filter(t => performance.now() - t < 1000); coups.push(performance.now()); if (coups.length >= 3) { peur(x, y, 210 * S); coups = []; } }
 });
 cv.addEventListener('pointermove', e => {
@@ -474,7 +513,7 @@ function dimensionner() {
 let avant = 0, reste = 0, mesure = [];
 function boucle(ms) {
   requestAnimationFrame(boucle); const brut = (ms - avant) / 1000; avant = ms; const dt = clamp(brut, .001, .05);
-  vivre(dt); reste = Math.min(reste + dt * 120, 5); const n = reste | 0; reste -= n; if (flot && n) propager(n); rendre();
+  vivre(dt); reste = Math.min(reste + dt * 120, 5); const n = reste | 0; reste -= n; if (flot && n) propager(n); rendre(); danser();
   if (brut < .2) { mesure.push(brut); if (mesure.length > 90) { const m = mesure.sort((a, b) => a - b)[60]; mesure = []; if (m > .023 && qualite > .56) { qualite *= .84; calibrer(); } } } // téléphone lent : on allège l'image
 }
 demarrerGL(); dimensionner(); addEventListener('resize', dimensionner);
@@ -483,7 +522,7 @@ demarrerGL(); dimensionner(); addEventListener('resize', dimensionner);
   const d = +Q.get('t') || 0; for (let t = 0; t < d; t += 1 / 60) { vivre(1 / 60); if (flot && d - t < 3) propager(2); else gouttes.length = 0; }
 }
 if (!Q.has('t')) setTimeout(() => { if (!cadeau) { aide.textContent = AIDE[0]; aide.classList.add('on'); } }, 2600);
-requestAnimationFrame(boucle);
+preparerChanson(); requestAnimationFrame(boucle);
 </script>
 </body>
 </html>
