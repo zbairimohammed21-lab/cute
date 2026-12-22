@@ -11,6 +11,7 @@
      Toucher l'herbe = une fleur pousse ; le ciel = des oiseaux (le jour) ou une étoile filante (la nuit) ; eux deux = un cœur de pétales.
      Calques (tirés des deux images d'origine, 1289×768) : decor.webp, couple.webp (détouré, 3x),
      carte.png (R ciel, V herbe, B profondeur). Tout est en pixels de l'image d'origine.
+     En haut, une « Dynamic Island » joue la chanson : extrait officiel de 30 s d'Apple Music, lu chez Apple (rien n'est copié ici).
      Tests : ?skip (sans l'indicateur), ?t=12 (commence à 12 s) -->
 <style>
   @font-face { font-family: 'Caveat'; font-weight: 700; font-display: swap; src: url(caveat.woff2) format('woff2'); }
@@ -25,11 +26,44 @@
   #phone { transform-origin: 66px 66px; animation: turn 3.2s cubic-bezier(.65, 0, .3, 1) infinite; }
   #arrows { opacity: .55; stroke-width: 2.5; }
   #turn p { margin: 0; font: italic 21px Georgia, "Times New Roman", serif; text-shadow: 0 1px 10px rgba(0, 0, 0, .6); }
+  /* l'île : notification → petite pastille → lecteur. --u suit la taille de l'écran */
+  #isle { --spring: cubic-bezier(.3, 1.4, .45, 1); position: absolute; left: 50%; top: calc(9px * var(--u)); width: calc(118px * var(--u)); height: calc(32px * var(--u)); transform: translate(-50%, -260%) scale(.6); border-radius: calc(30px * var(--u)); background: #000; color: #fff; overflow: hidden; cursor: pointer; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", Roboto, "Segoe UI", sans-serif; box-shadow: 0 6px 24px rgba(0, 0, 0, .28); transition: width .55s var(--spring), height .55s var(--spring), transform .65s var(--spring), border-radius .4s; }
+  #isle.in { transform: translate(-50%, 0); }
+  #isle.in:active { transform: translate(-50%, 0) scale(1.03); }
+  #isle.notif { width: calc(300px * var(--u)); height: calc(54px * var(--u)); }
+  #isle.big { width: calc(400px * var(--u)); height: calc(88px * var(--u)); border-radius: calc(32px * var(--u)); }
+  #isle > * { position: absolute; transition: all .5s var(--spring); }
+  #cover { left: calc(6px * var(--u)); top: calc(5px * var(--u)); width: calc(22px * var(--u)); height: calc(22px * var(--u)); border-radius: calc(6px * var(--u)); background: linear-gradient(135deg, #e8956b, #6d3d5c) center / cover; }
+  .notif #cover { left: calc(9px * var(--u)); top: calc(9px * var(--u)); width: calc(36px * var(--u)); height: calc(36px * var(--u)); border-radius: calc(9px * var(--u)); }
+  .big #cover { left: calc(14px * var(--u)); top: calc(14px * var(--u)); width: calc(60px * var(--u)); height: calc(60px * var(--u)); border-radius: calc(13px * var(--u)); }
+  #eq { right: calc(11px * var(--u)); top: 50%; width: calc(20px * var(--u)); height: calc(18px * var(--u)); margin-top: calc(-9px * var(--u)); display: flex; align-items: center; justify-content: space-between; }
+  #eq i { width: calc(2.6px * var(--u)); height: 100%; border-radius: 9px; background: linear-gradient(#ffd9a0, #f08a6a); transform: scaleY(.16); }
+  .notif #eq { right: calc(18px * var(--u)); }
+  .big #eq { right: calc(70px * var(--u)); top: calc(29px * var(--u)); }
+  #txt { left: calc(55px * var(--u)); top: calc(9px * var(--u)); right: calc(48px * var(--u)); opacity: 0; white-space: nowrap; line-height: 1.25; pointer-events: none; }
+  #txt b, #txt span { display: block; overflow: hidden; text-overflow: ellipsis; }
+  #txt b { font-weight: 600; font-size: calc(14px * var(--u)); } #txt span { font-size: calc(12px * var(--u)); color: rgba(255, 255, 255, .62); }
+  .notif #txt, .big #txt { opacity: 1; } .big #txt { left: calc(86px * var(--u)); top: calc(13px * var(--u)); right: calc(100px * var(--u)); }
+  #bar { left: calc(86px * var(--u)); right: calc(70px * var(--u)); bottom: calc(27px * var(--u)); height: calc(4px * var(--u)); border-radius: 9px; background: rgba(255, 255, 255, .2); opacity: 0; overflow: hidden; }
+  #bar i { display: block; height: 100%; background: #fff; border-radius: 9px; transform-origin: 0 50%; transform: scaleX(0); }
+  #more { left: calc(86px * var(--u)); bottom: calc(5px * var(--u)); padding: calc(3px * var(--u)) 0; font-size: calc(10.5px * var(--u)); color: rgba(255, 255, 255, .55); text-decoration: none; opacity: 0; pointer-events: none; }
+  #pp { right: calc(12px * var(--u)); top: 50%; width: calc(46px * var(--u)); height: calc(46px * var(--u)); margin-top: calc(-23px * var(--u)); padding: calc(11px * var(--u)); border: 0; background: none; color: #fff; opacity: 0; pointer-events: none; cursor: pointer; }
+  #pp svg { display: block; width: 100%; height: 100%; fill: currentColor; }
+  .big #bar, .big #more, .big #pp { opacity: 1; } .big #more, .big #pp { pointer-events: auto; }
   @keyframes turn { 0%, 18% { transform: rotate(0); } 52%, 82% { transform: rotate(-90deg); } 100% { transform: rotate(0); } }
 </style>
 </head>
 <body>
-<div id="scene"><canvas id="gl"></canvas><canvas id="fx"></canvas></div>
+<div id="scene"><canvas id="gl"></canvas><canvas id="fx"></canvas>
+  <div id="isle" role="button" aria-label="Chanson">
+    <div id="cover"></div>
+    <div id="txt"><b></b><span></span></div>
+    <div id="eq"><i></i><i></i><i></i><i></i><i></i></div>
+    <div id="bar"><i></i></div>
+    <a id="more" target="_blank" rel="noopener">écouter en entier sur Apple Music ↗</a>
+    <button id="pp" aria-label="Lecture ou pause"><svg viewBox="0 0 24 24"><path/></svg></button>
+  </div>
+</div>
 <div id="turn">
   <svg viewBox="0 0 132 132" aria-hidden="true">
     <g id="arrows"><path d="M22 40A52 52 0 0 1 48 17M22 40l-1-12M22 40l11-5"/><path d="M110 92a52 52 0 0 1-26 23M110 92l1 12M110 92l-11 5"/></g>
@@ -42,6 +76,12 @@
 // ===== À personnaliser =====
 const LUCIOLES = 'dima bjouj';                    // écrit par les lucioles, la nuit
 const INDICE = 'touche l\'herbe, le ciel, nous deux…';
+const CHANSON = {                                // extrait officiel (Apple Music), lu directement chez Apple
+  titre: 'Kel El Qasayed', artiste: 'Marwan Khoury', id: 1599596127,
+  extrait: 'https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview126/v4/de/2f/a2/de2fa27c-efa2-fec1-7f3b-2d648e781e49/mzaf_11168483050634659469.plus.aac.p.m4a',
+  pochette: 'https://is1-ssl.mzstatic.com/image/thumb/Music116/v4/c6/f9/05/c6f905d3-8184-6dc3-8075-ba2b5e4e0783/6281130202104.jpg/200x200bb.jpg',
+  lien: 'https://music.apple.com/us/album/kel-el-qasayed/1599596116?i=1599596127',
+};
 // ===========================
 const IW = 1289, IH = 768;                       // taille des images d'origine
 const SPR = [576, 244, 152, 304];                // place du couple dans l'image : x, y, largeur, hauteur
@@ -172,10 +212,55 @@ function initGL() {
 cg.addEventListener('webglcontextlost', e => e.preventDefault());
 cg.addEventListener('webglcontextrestored', () => { initGL(); layout(); });
 
+// ===== la chanson, dans l'île =====
+const isle = document.getElementById('isle'), au = new Audio(), bars = [...document.querySelectorAll('#eq i')], prog = document.querySelector('#bar i'), ico = document.querySelector('#pp path');
+let song = false, env = null, level = 0, wants = false, isleT = 0, isleOn = false;   // env : volume du morceau, 20 fois par seconde
+isle.querySelector('b').textContent = CHANSON.titre; const sub = isle.querySelector('span');
+document.getElementById('more').href = CHANSON.lien;
+document.getElementById('cover').style.backgroundImage = `url("${CHANSON.pochette}"), linear-gradient(135deg, #e8956b, #6d3d5c)`;
+const shape = (s, ms) => { isle.classList.toggle('notif', s === 'notif'); isle.classList.toggle('big', s === 'big'); clearTimeout(isleT); if (ms) isleT = setTimeout(() => shape(''), ms); };
+const showState = () => { ico.setAttribute('d', au.paused ? 'M7 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 7 4.5z' : 'M6 4h4v16H6zM14 4h4v16h-4z'); sub.textContent = au.paused && !isle.classList.contains('big') ? CHANSON.artiste + ' · touche pour écouter' : CHANSON.artiste; };
+const playSong = async () => { wants = true; try { await au.play(); return true; } catch (_) { wants = false; return false; } };
+(async () => {
+  const get = async u => { const r = await fetch(u); if (!r.ok) throw 0; return r.arrayBuffer(); };
+  let buf; try { buf = await get(CHANSON.extrait); }
+  catch (_) { try { buf = await get((await (await fetch('https://itunes.apple.com/lookup?id=' + CHANSON.id)).json()).results[0].previewUrl); } catch (_) { return; } }   // sans réseau : pas d'île
+  au.src = URL.createObjectURL(new Blob([buf], { type: 'audio/mp4' })); au.loop = true; song = true; showState();
+  try {   // le volume, pour que l'égaliseur et les lucioles suivent vraiment la musique
+    const C = window.OfflineAudioContext || window.webkitOfflineAudioContext, b = await new C(1, 44100, 44100).decodeAudioData(buf.slice(0)), d = b.getChannelData(0), n = b.sampleRate / 20 | 0, e = [];
+    for (let i = 0; i + n < d.length; i += n) { let s = 0; for (let k = 0; k < n; k += 4) s += d[i + k] ** 2; e.push(Math.sqrt(s / (n / 4))); }
+    const lo = Math.min(...e), hi = Math.max(...e); env = e.map(v => Math.pow((v - lo) / (hi - lo || 1), .65));
+  } catch (_) {}
+})();
+for (const k of ['play', 'pause']) au.addEventListener(k, showState);
+for (const k of ['pointerdown', 'pointermove', 'pointerup']) isle.addEventListener(k, e => e.stopPropagation());   // toucher l'île ne touche pas la colline
+isle.addEventListener('click', async e => {
+  e.stopPropagation();
+  if (e.target.closest('#more')) { au.pause(); wants = false; return; }
+  if (e.target.closest('#pp')) { if (au.paused) await playSong(); else { wants = false; au.pause(); } shape('big', 5000); showState(); return; }
+  if (isle.classList.contains('big')) { shape(''); showState(); return; }
+  if (au.paused) await playSong();
+  shape('big', 5000); showState();
+});
+document.addEventListener('visibilitychange', () => { if (document.hidden) au.pause(); else if (wants) playSong(); });
+function music(t, dt) {
+  if (song && !isleOn && t > SHOWN + 1) {   // elle arrive comme une notification, puis se fait toute petite
+    isleOn = true; isle.classList.add('in'); setTimeout(async () => { await playSong(); showState(); shape('notif', 6500); }, 420);
+  }
+  const c = au.currentTime, on = !au.paused, l = on ? (env ? env[Math.min(env.length - 1, c * 20 | 0)] : .5 + .3 * Math.sin(t * 5)) : 0;
+  level = mix(level, l, Math.min(1, dt * 12));
+  duck = mix(duck, isle.classList.contains('big') ? 1 : 0, Math.min(1, dt * 4));
+  if (!isleOn) return;
+  if (on) au.volume = clamp(Math.min(c / 1.4, (29.6 - c) / 1.6), .04, 1);   // la boucle se fond au lieu de couper
+  bars.forEach((b, i) => { b.style.transform = `scaleY(${on ? clamp(.16 + level * (.7 + .6 * Math.sin(t * (7 + i * 1.7) + i * 2.1)), .16, 1) : .16})`; });
+  prog.style.transform = `scaleX(${au.duration ? c / au.duration : 0})`;
+}
+
 // ===== écran =====
 let started = false, side = 1, L = 1, S = 1, land = true, T = 0, last = performance.now();
 function layout() {
   const w = innerWidth, hh = innerHeight; land = w > hh; L = Math.max(w, hh); S = Math.min(w, hh);
+  scene.style.setProperty('--u', clamp(S / 412, .8, 1.5));
   scene.style.width = L + 'px'; scene.style.height = S + 'px';
   scene.style.transform = `translate(-50%, -50%) rotate(${land ? 0 : 90 * side}deg)`;
   const d = Math.min(devicePixelRatio || 1, 2);
@@ -186,12 +271,12 @@ function layout() {
 function start() { if (started) return; started = true; T = +qs.get('t') || 0; if (T > SHOW) burst = true; document.body.classList.add('on'); }
 
 // ===== caméra =====
-let tiltX = 0, tiltY = 0;
+let tiltX = 0, tiltY = 0, duck = 0;   // duck : la caméra laisse la place à l'île ouverte
 function view(t, ratio) {
   const k = ease((t - 2.5) / 17), z = mix(1.05, 1.5, k) + 0.02 * Math.sin(t * .11) * k;
   let vw = IW / z, vh = vw / ratio; if (vh > IH / z) { vh = IH / z; vw = vh * ratio; }
   const px = Math.sin(t * .23) * 7 + tiltX, py = Math.sin(t * .17 + 1) * 3 + tiltY;
-  const cx = mix(644, 656, k), cy = mix(400, 388, k);
+  const cx = mix(644, 656, k), cy = mix(400, 388, k) - 27 * duck;
   return { cx, cy, vw, vh, px, py, z };
 }
 
@@ -392,8 +477,8 @@ function drawFlies(t, dt) {
     let [x, y] = toScreen(ix, iy);
     const gx = fingerAt && k < .1 ? (fingerAt[0] + Math.cos(t * 2 * f.w + f.p) * 38 * u - x) * .8 : 0, gy = fingerAt && k < .1 ? (fingerAt[1] + Math.sin(t * 2.4 * f.w + f.q) * 38 * u - y) * .8 : 0;
     f.ox = mix(f.ox, gx, dt * 1.6); f.oy = mix(f.oy, gy, dt * 1.6); x += f.ox; y += f.oy;
-    const pulse = k > .8 ? .8 + .2 * Math.sin(t * 3 + f.p) : .35 + .65 * Math.pow(.5 + .5 * Math.sin(t * 1.6 * f.w + f.p * 3), 2), r = f.r * u * (k > 0 ? mix(1.9, 1 * fit, k) : 1.9);
-    fx.globalAlpha = born * pulse; fx.drawImage(FLY, x - r * 2, y - r * 2, r * 4, r * 4);
+    const pulse = k > .8 ? .8 + .2 * Math.sin(t * 3 + f.p) : .35 + .65 * Math.pow(.5 + .5 * Math.sin(t * 1.6 * f.w + f.p * 3), 2), r = f.r * u * (1 + level * .35) * (k > 0 ? mix(1.9, 1 * fit, k) : 1.9);
+    fx.globalAlpha = Math.min(1, born * pulse * (1 + level * .5)); fx.drawImage(FLY, x - r * 2, y - r * 2, r * 4, r * 4);
   }
   fx.globalAlpha = 1; fx.globalCompositeOperation = 'source-over';
 }
@@ -421,7 +506,7 @@ function frame(now) {
   if (started) T += dt;
   for (const g of gusts) { g.f *= Math.exp(-dt * 1.3); g.x += g.d * 130 * dt; }
   const q = Math.exp(-dt * .55); tiltX *= q; tiltY *= q;
-  cam = view(T, L / S); daytime(T); paint(T); particles(T, dt);
+  cam = view(T, L / S); daytime(T); music(T, dt); paint(T); particles(T, dt);
 }
 
 // ===== capteurs =====
