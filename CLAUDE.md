@@ -21,6 +21,7 @@ UI text and code comments are in French; the personal messages are in Moroccan d
 - `tools/art.mjs` → `new`, `queue`, `unqueue`, `list`, `preview`, `publish`, `is-new-today`. `tools/template.html` → starter for HTML pieces.
 - `.github/workflows/daily.yml` → 20:00 UTC: `publish` (moves pieces due by tomorrow into live, commits). 07:00 UTC: push notification (`push/send.mjs`).
   Push needs secrets `VAPID_PUBLIC`, `VAPID_PRIVATE`, `PUSH_SUBSCRIPTION`.
+  If an exact-time message is planned that morning (`YYYY-MM-DDTHH:MM` before 12:00), the 07:00 push stays silent (fallback only if it failed).
   Message choice: manual input > `push/planned.json` (`{"YYYY-MM-DD": "..."}`, UTC date) > "nouvelle surprise" if a piece appears today > `push/messages.json` rotation.
 
 ## Atelier (owner's app)

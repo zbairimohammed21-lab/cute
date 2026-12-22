@@ -4,6 +4,8 @@
 // Choix du message, dans l'ordre :
 //   1. MESSAGE           message tapé à la main en lançant l'Action
 //   2. push/planned.json message prévu pour aujourd'hui : { "2026-12-18": "sbah lkhir a 3omri" }
+//      Un message à l'heure précise est prévu ce matin ("2026-12-24T08:00", voir precise.mjs) : rien d'autre ne part,
+//      pour ne pas la notifier deux fois ; s'il a échoué, son texte est renvoyé ici.
 //   3. NEW_ART=yes       une œuvre est apparue aujourd'hui → « Une nouvelle surprise t'attend 💌 »
 //   4. push/messages.json, un message différent chaque jour
 // DRY_RUN=1 : affiche le message sans rien envoyer.
@@ -16,7 +18,10 @@ const today = new Date().toISOString().slice(0, 10); // date UTC (07:00 UTC = ma
 const messages = read('./messages.json') || [];
 const planned = read('./planned.json') || {};
 const day = Math.floor(Date.now() / 86400000);
-const body = process.env.MESSAGE || planned[today] ||
+const sent = read('./sent.json') || {};
+const precise = process.env.MESSAGE || planned[today] ? null : Object.keys(planned).find(k => k.startsWith(today + 'T') && k.slice(11) < '12:00');
+if (precise && !String(sent[precise] || '').startsWith('échec')) { console.log(`Message de ${precise} à l'heure précise : pas d'autre notification ce matin.`); process.exit(0); }
+const body = process.env.MESSAGE || planned[today] || planned[precise] ||
   (process.env.NEW_ART === 'yes' ? 'Une nouvelle surprise t\'attend 💌' : messages[day % messages.length]);
 
 if (process.env.DRY_RUN) { console.log(`[${today}] ${body}`); process.exit(0); }
