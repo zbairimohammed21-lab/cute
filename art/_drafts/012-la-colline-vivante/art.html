@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>la colline</title>
+<!-- La colline, vivante : à regarder téléphone à l'horizontale.
+     1. « tourne ton téléphone » ; 2. la colline vide, le vent ; 3. deux nuées de pétales se rejoignent et le couple apparaît ;
+     4. le temps passe : coucher de soleil, nuit (lune, étoiles, lucioles qui écrivent un mot), aube, et ça recommence.
+     Glisser le doigt = un coup de vent. Bouger le téléphone = profondeur.
+     Toucher l'herbe = une fleur pousse ; le ciel = des oiseaux (le jour) ou une étoile filante (la nuit) ; eux deux = un cœur de pétales.
+     Calques (tirés des deux images d'origine, 1289×768) : decor.webp, couple.webp (détouré, 3x),
+     carte.png (R ciel, V herbe, B profondeur). Tout est en pixels de l'image d'origine.
+     Tests : ?skip (sans l'indicateur), ?t=12 (commence à 12 s) -->
+<style>
+  @font-face { font-family: 'Caveat'; font-weight: 700; font-display: swap; src: url(caveat.woff2) format('woff2'); }
+  html, body { margin: 0; height: 100%; background: #071410; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+  /* la scène : toujours en paysage, tournée d'un quart de tour si l'écran est resté en portrait */
+  #scene { position: fixed; left: 50%; top: 50%; overflow: hidden; filter: blur(16px) brightness(.45); transition: filter 1.8s ease; }
+  .on #scene { filter: none; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  #turn { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 34px; color: #fff6e6; transition: opacity .7s; }
+  .on #turn { opacity: 0; pointer-events: none; }
+  #turn svg { width: 132px; height: 132px; overflow: visible; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
+  #phone { transform-origin: 66px 66px; animation: turn 3.2s cubic-bezier(.65, 0, .3, 1) infinite; }
+  #arrows { opacity: .55; stroke-width: 2.5; }
+  #turn p { margin: 0; font: italic 21px Georgia, "Times New Roman", serif; text-shadow: 0 1px 10px rgba(0, 0, 0, .6); }
+  @keyframes turn { 0%, 18% { transform: rotate(0); } 52%, 82% { transform: rotate(-90deg); } 100% { transform: rotate(0); } }
+</style>
+</head>
+<body>
+<div id="scene"><canvas id="gl"></canvas><canvas id="fx"></canvas></div>
+<div id="turn">
+  <svg viewBox="0 0 132 132" aria-hidden="true">
+    <g id="arrows"><path d="M22 40A52 52 0 0 1 48 17M22 40l-1-12M22 40l11-5"/><path d="M110 92a52 52 0 0 1-26 23M110 92l1 12M110 92l-11 5"/></g>
+    <g id="phone" stroke-width="3.5"><rect x="43" y="25" width="46" height="82" rx="9"/><path d="M60 98h12"/></g>
+  </svg>
+  <p>tourne ton téléphone</p>
+</div>
+<script>
+(async () => {
+// ===== À personnaliser =====
+const LUCIOLES = 'kanbghik';                     // écrit par les lucioles, la nuit
+const INDICE = 'touche l\'herbe, le ciel, nous deux…';
+// ===========================
+const IW = 1289, IH = 768;                       // taille des images d'origine
+const SPR = [576, 244, 152, 304];                // place du couple dans l'image : x, y, largeur, hauteur
+const MEET = 5.2, SHOW = 6.2, SHOWN = 9.4;       // les pétales se rejoignent, le couple apparaît, il est là
+const qs = new URLSearchParams(location.search);
+const scene = document.getElementById('scene'), cg = document.getElementById('gl'), cf = document.getElementById('fx'), fx = cf.getContext('2d');
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v, ease = u => { u = clamp(u, 0, 1); return u * u * (3 - 2 * u); }, mix = (a, b, k) => a + (b - a) * k, rnd = (a, b) => a + Math.random() * (b - a);
+
+const load = src => new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = ko; i.src = src; });
+
+// ===== l'image, en WebGL =====
+const VS = 'attribute vec2 p;varying vec2 q;void main(){q=vec2(p.x*.5+.5,.5-p.y*.5);gl_Position=vec4(p,0.,1.);}';
+const FS = `precision highp float;
+varying vec2 q;
+uniform sampler2D decor, couple, carte;
+uniform vec2 c, v, par;       // centre et taille de la vue (pixels de l'image), parallaxe
+uniform vec4 spr;
+uniform float t, show, glow, dusk, night;
+uniform vec4 g0, g1, g2;      // coups de vent : x, y, force, sens
+const vec2 I = vec2(1289., 768.);
+float h(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(h(i), h(i+vec2(1,0)), f.x), mix(h(i+vec2(0,1)), h(i+vec2(1,1)), f.x), f.y); }
+float gust(vec2 p, vec4 g){ vec2 d = (p - g.xy) / vec2(190., 150.); return g.z * g.w * exp(-dot(d, d)); }
+// couleur du moment : jour → couchant → nuit
+vec3 grade(vec3 c, float lit){
+  float l = dot(c, vec3(.3, .55, .15));
+  c = mix(c, c * vec3(1.16, .84, .66) + vec3(.07, .015, .02) , dusk * .85);
+  vec3 nu = mix(vec3(l), c, .45) * vec3(.2, .27, .5) + vec3(.004, .008, .03);
+  return mix(c, mix(nu, c * vec3(.62, .52, .5), lit), night);
+}
+void main(){
+  vec2 p0 = c + (q - .5) * v;                              // point de l'image visé
+  float dep = texture2D(carte, p0 / I).b * 2.;
+  vec2 p = p0 + par * dep;
+  vec3 m = texture2D(carte, p / I).rgb;                    // r ciel, g herbe
+  float G = gust(p, g0) + gust(p, g1) + gust(p, g2);
+
+  // --- herbe et fleurs : des vagues de vent qui traversent la colline ---
+  float w = n(vec2(p.x * .0065 - t * .55, p.y * .012 + t * .08));
+  float fine = sin(p.x * .11 + p.y * .07 + t * 3.1) * .35 + sin(p.x * .047 - t * 2.1) * .5;
+  float near = clamp((m.b * 2. - .8) / 1.2, 0., 1.);
+  float amp = m.g * mix(1.5, 6.5, near);
+  vec2 dg = vec2((w - .35) * 1.5 + fine * w, (w - .5) * .3) * amp + vec2(G, -abs(G) * .15) * m.g * mix(5., 15., near);
+
+  // --- nuages : ils dérivent et gonflent (deux phases fondues, sans saut) ---
+  vec2 bil = vec2(n(p * .011 + t * .05), n(p * .011 + 9. - t * .04)) - .5;
+  float a = fract(t / 26.), b = fract(t / 26. + .5), k = abs(a - .5) * 2.;
+  vec2 dir = vec2(30., -4.);
+  vec3 sky = mix(texture2D(decor, (p - (dir * (a - .5) + bil * 7.) * m.r) / I).rgb, texture2D(decor, (p - (dir * (b - .5) + bil * 7.) * m.r) / I).rgb, k);
+  vec3 col = mix(texture2D(decor, (p - dg) / I).rgb, sky, step(.004, m.r));
+
+  // --- lumière : l'ombre des nuages passe sur les collines ---
+  float s = n(vec2(p.x * .0032 - t * .085, p.y * .006 + t * .012)) * .7 + n(vec2(p.x * .008 - t * .13, p.y * .013)) * .3;
+  float light = mix(.74, 1.2, smoothstep(.28, .68, s));
+  col *= mix(vec3(1.), mix(vec3(.93, .98, 1.06), vec3(1.05, 1.01, .92), smoothstep(.8, 1.15, light)) * light, (1. - smoothstep(0., .35, m.r)) * .85);
+
+  // --- le ciel du moment ---
+  float haut = clamp((p.y - 165.) / 230., 0., 1.), cl = smoothstep(.5, .78, col.r);
+  col = mix(col, mix(vec3(.52, .44, .68), vec3(1.05, .68, .42), haut) * (.55 + .6 * dot(col, vec3(.333))) + cl * vec3(.2, .06, .02), dusk * smoothstep(.36, .24, m.b * 2.) * .7);
+  col = grade(col, 0.);
+  if (night > 0.) {
+    float sk = m.r * night * (1. - cl * .8);
+    vec2 gp = p / 11., id = floor(gp), fp = fract(gp) - .5; float r1 = h(id + 3.), r2 = h(id + 17.);
+    vec2 of = (vec2(h(id + 5.), h(id + 8.)) - .5) * .7;
+    col += vec3(.85, .92, 1.) * step(.62, r1) * smoothstep(.13 * (.4 + r2), 0., length(fp - of)) * (.45 + .55 * sin(t * (1. + r2 * 3.) + r1 * 40.)) * sk * (.35 + r2);
+    vec2 mp = vec2(474., mix(400., 226., night)); float dm = length(p - mp);     // la lune se lève derrière la colline
+    float disk = smoothstep(17., 15.6, dm);
+    vec3 lune = vec3(1., .96, .85) * (.68 + .32 * smoothstep(.25, .6, n(p * .16 + 4.)));
+    col = mix(col, lune, disk * smoothstep(0., .5, m.r) * smoothstep(0., .3, night));
+    col += vec3(.45, .55, .8) * (.34 * exp(-dm / 38.) + .16 * exp(-dm / 170.)) * night;
+  }
+
+  // --- le couple ---
+  vec2 pc = p0 + par * 1.02, u;
+  if (show > 0.) {
+    // ombre douce dans l'herbe
+    vec2 o = (pc - vec2(640., 531.)) / vec2(74., 11.); col *= 1. - .38 * show * exp(-dot(o, o) * 1.3);
+    vec2 r = pc;
+    // respiration : les épaules montent un peu, chacun à son rythme
+    float up = smoothstep(425., 325., r.y), him = smoothstep(655., 668., r.x);
+    r.y += up * (sin(t * 1.55) * mix(.55, 0., him) + sin(t * 1.32 + 1.1) * mix(0., .6, him));
+    r.x += smoothstep(530., 280., r.y) * sin(t * .6) * .7;    // un léger balancement, ensemble
+    // ses cheveux dans le vent : plus on va vers les pointes, plus ça bouge
+    float hw = smoothstep(638., 594., r.x) * smoothstep(278., 296., r.y) * smoothstep(346., 326., r.y);
+    r += vec2(.6 * sin(t * 2.3 + r.y * .12), 2.6 * sin(r.x * .13 + t * 3.) + 1.5 * sin(r.x * .24 + t * 4.7)) * hw * (1. + min(abs(G), 1.5) * .8);
+    // bas des pantalons
+    float lg = smoothstep(440., 515., r.y) * smoothstep(533., 518., r.y);
+    r.x += sin(r.y * .11 - t * 2.6) * .6 * lg * (.5 + w) ;
+    u = (r - spr.xy) / spr.zw;
+    if (u.x > 0. && u.x < 1. && u.y > 0. && u.y < 1.) {
+      vec4 cp = texture2D(couple, u);
+      vec3 cc = cp.rgb * mix(1., light, .4) * vec3(1.03, 1., .95);
+      cc = grade(cc, .62 * (1. - smoothstep(498., 508., r.y) * smoothstep(.075, .03, cc.r - cc.g)));   // l'herbe à leurs pieds reste dans la nuit
+      // ils se forment à partir de la lumière, de bas en haut
+      float th = (1. - u.y) * .62 + n(r * .14) * .3 + n(r * .5) * .08, e = show * 1.25 - th;
+      float in1 = smoothstep(0., .13, e);
+      cc = mix(vec3(1., .9, .68), cc, smoothstep(.02, .3, e));
+      col = mix(col, cc, cp.a * in1);
+    }
+  }
+  // chaleur autour d'eux au moment où ils apparaissent, soleil sur la droite
+  vec2 o = (pc - vec2(658., 395.)) / vec2(150., 190.);
+  col += vec3(1., .74, .42) * glow * exp(-dot(o, o) * 1.6);
+  col += vec3(1., .72, .36) * night * (.1 + .025 * sin(t * 1.7)) * exp(-dot(o, o) * 1.1);   // la lueur des lucioles sur eux
+  vec2 su = (q - vec2(1.02, -.06)) * vec2(1.25, 1.);
+  col += (1. - night) * (1. + dusk * 1.2) * vec3(1., .76 - dusk * .16, .46 - dusk * .16) * (.13 + .03 * sin(t * .4)) * exp(-dot(su, su) * 2.6);
+  vec2 z = q - .5; col *= 1. - dot(z, z) * .42;
+  col += (h(q * 913. + fract(t)) - .5) * .012;
+  gl_FragColor = vec4(col, 1.);
+}`;
+let gl, U = {}, decor, couple, carte;
+try { [decor, couple, carte] = await Promise.all(['decor.webp', 'couple.webp', 'carte.png'].map(load)); } catch (_) { return; }
+function initGL() {
+  gl = cg.getContext('webgl', { antialias: false, alpha: false, powerPreference: 'high-performance' });
+  if (!gl) return;
+  const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) console.error(gl.getShaderInfoLog(s)); return s; };
+  const pr = gl.createProgram(); gl.attachShader(pr, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(pr); gl.useProgram(pr);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.bindAttribLocation(pr, 0, 'p'); gl.vertexAttribPointer(gl.getAttribLocation(pr, 'p'), 2, gl.FLOAT, false, 0, 0);
+  U = {}; for (const k of ['decor', 'couple', 'carte', 'c', 'v', 'par', 'spr', 't', 'show', 'glow', 'dusk', 'night', 'g0', 'g1', 'g2']) U[k] = gl.getUniformLocation(pr, k);
+  [decor, couple, carte].forEach((img, i) => {
+    gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+    for (const [a, b] of [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR]]) gl.texParameteri(gl.TEXTURE_2D, a, b);
+  });
+  gl.uniform1i(U.decor, 0); gl.uniform1i(U.couple, 1); gl.uniform1i(U.carte, 2); gl.uniform4f(U.spr, ...SPR);
+}
+cg.addEventListener('webglcontextlost', e => e.preventDefault());
+cg.addEventListener('webglcontextrestored', () => { initGL(); layout(); });
+
+// ===== écran =====
+let started = false, side = 1, L = 1, S = 1, land = true, T = 0, last = performance.now();
+function layout() {
+  const w = innerWidth, hh = innerHeight; land = w > hh; L = Math.max(w, hh); S = Math.min(w, hh);
+  scene.style.width = L + 'px'; scene.style.height = S + 'px';
+  scene.style.transform = `translate(-50%, -50%) rotate(${land ? 0 : 90 * side}deg)`;
+  const d = Math.min(devicePixelRatio || 1, 2);
+  cg.width = Math.round(L * d); cg.height = Math.round(S * d); gl?.viewport(0, 0, cg.width, cg.height);
+  const f = Math.min(d, 1.5); cf.width = Math.round(L * f); cf.height = Math.round(S * f); fx.setTransform(f, 0, 0, f, 0, 0);
+  if (land) start();
+}
+function start() { if (started) return; started = true; T = +qs.get('t') || 0; if (T > SHOW) burst = true; document.body.classList.add('on'); }
+
+// ===== caméra =====
+let tiltX = 0, tiltY = 0;
+function view(t, ratio) {
+  const k = ease((t - 2.5) / 17), z = mix(1.05, 1.5, k) + 0.02 * Math.sin(t * .11) * k;
+  let vw = IW / z, vh = vw / ratio; if (vh > IH / z) { vh = IH / z; vw = vh * ratio; }
+  const px = Math.sin(t * .23) * 7 + tiltX, py = Math.sin(t * .17 + 1) * 3 + tiltY;
+  const cx = mix(644, 656, k), cy = mix(400, 388, k);
+  return { cx, cy, vw, vh, px, py, z };
+}
+
+// ===== le temps qui passe (une journée = 92 s, la première commence après leurs retrouvailles) =====
+let dusk = 0, night = 0, hour = 0;
+function daytime(t) {
+  const c = hour = t < 26 ? 0 : (t - 26) % 92;
+  dusk = ease(c / 12) * (1 - ease((c - 12) / 10)) + ease((c - 56) / 8) * (1 - ease((c - 64) / 10));
+  night = ease((c - 12) / 12) * (1 - ease((c - 54) / 11));
+}
+
+// ===== vent du doigt =====
+const gusts = [0, 1, 2].map(() => ({ x: 0, y: 0, f: 0, d: 1 })); let gi = 0;
+const toView = (X, Y) => {   // écran → scène (elle peut être tournée)
+  const dx = X - innerWidth / 2, dy = Y - innerHeight / 2;
+  return land ? [L / 2 + dx, S / 2 + dy] : side > 0 ? [L / 2 + dy, S / 2 - dx] : [L / 2 - dy, S / 2 + dx];
+};
+let fingerAt = null, press = null, played = false;
+addEventListener('pointerdown', e => { if (!started) { start(); return; } fingerAt = [...toView(e.clientX, e.clientY), performance.now()]; press = [fingerAt[0], fingerAt[1], 0]; });
+addEventListener('pointermove', e => {
+  if (!fingerAt) return;
+  const [x, y] = toView(e.clientX, e.clientY), dx = x - fingerAt[0], dy = y - fingerAt[1];
+  if (Math.hypot(dx, dy) < 26) return;
+  if (press) press[2] = 1;
+  const n = performance.now(), sp = clamp(Math.hypot(dx, dy) / Math.max(8, n - fingerAt[2]), .2, 2.2), V = cam;
+  const ix = V.cx + (x / L - .5) * V.vw, iy = V.cy + (y / S - .5) * V.vh;
+  const g = gusts[gi = (gi + 1) % 3]; g.x = ix; g.y = iy; g.f = Math.min(1.6, .5 + sp * .6); g.d = dx < 0 ? -1 : 1;
+  for (let i = 0; i < 3; i++) petals.push(petal(x + rnd(-24, 24), y + rnd(-24, 24), dx / 26 * rnd(60, 150) * sp, dy / 26 * rnd(30, 90) * sp - 20));
+  if (petals.length > 170) petals.splice(0, petals.length - 170);
+  fingerAt = [x, y, n];
+});
+for (const k of ['pointerup', 'pointercancel']) addEventListener(k, () => { if (k === 'pointerup' && press && !press[2]) tap(press[0], press[1]); fingerAt = press = null; });
+addEventListener('contextmenu', e => e.preventDefault());
+
+// ===== pétales et pollen (par-dessus) =====
+const mk = (w, h2, f) => { const c = document.createElement('canvas'); c.width = w; c.height = h2; f(c.getContext('2d')); return c; };
+const PET = ['#fff8ea', '#ffe9cf', '#ffd9d2'].map(col => mk(48, 48, g => {
+  g.translate(24, 24); const l = g.createLinearGradient(0, -20, 0, 20); l.addColorStop(0, col); l.addColorStop(1, '#f2c08a'); g.fillStyle = l;
+  g.beginPath(); g.moveTo(0, 20); g.bezierCurveTo(-15, 6, -11, -18, 0, -20); g.bezierCurveTo(11, -18, 15, 6, 0, 20); g.fill();
+}));
+const DOT = mk(64, 64, g => { const r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, 'rgba(255,240,205,1)'); r.addColorStop(.35, 'rgba(255,226,170,.55)'); r.addColorStop(1, 'rgba(255,214,150,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); });
+const petal = (x, y, vx, vy, o = {}) => ({ x, y, vx, vy, s: rnd(5, 11), a: rnd(0, 7), va: rnd(-3, 3), f: rnd(0, 7), vf: rnd(2, 5), life: rnd(3, 6), age: 0, k: Math.random() * 3 | 0, ...o });
+let petals = [], burst = false, cam = view(0, 2.2);
+const pollen = Array.from({ length: 34 }, () => ({ x: Math.random(), y: Math.random(), r: rnd(1.5, 5), v: rnd(.006, .022), p: rnd(0, 7), a: rnd(.2, .75) }));
+// les deux nuées : la sienne arrive de gauche, la mienne de droite, elles tournent ensemble puis s'ouvrent
+const swarm = Array.from({ length: 84 }, (_, i) => ({ d: i % 2 ? 1 : -1, lag: rnd(0, 1.5), y0: rnd(-.32, .22), r: rnd(.25, 1), w: rnd(1.7, 3), p: rnd(0, 6.3), h: rnd(-1, .95), s: rnd(5, 11), k: i % 3, f: rnd(0, 7) }));
+const toScreen = (x, y) => [((x - cam.px * 1.02 - cam.cx) / cam.vw + .5) * L, ((y - cam.py * 1.02 - cam.cy) / cam.vh + .5) * S];
+function drawPetal(p, x, y, s, a, f, al) {
+  fx.save(); fx.globalAlpha = al * (1 - night * .35); fx.translate(x, y); fx.rotate(a); fx.scale(s / 24 * (.25 + .75 * Math.abs(Math.cos(f))), s / 24); fx.drawImage(PET[p.k], -24, -24); fx.restore();
+}
+function particles(t, dt) {
+  fx.clearRect(0, 0, L, S);
+  const u = S / 412;
+  fx.globalCompositeOperation = 'lighter';
+  for (const o of pollen) {
+    o.x += (o.v + .012 * Math.sin(t * .5 + o.p)) * dt; o.y += Math.sin(t * .7 + o.p) * .008 * dt - .003 * dt;
+    if (o.x > 1.03) { o.x = -.03; o.y = Math.random(); }
+    const r = o.r * u * 2; fx.globalAlpha = (1 - night) * o.a * (.55 + .45 * Math.sin(t * 1.3 + o.p * 3)); fx.drawImage(DOT, o.x * L - r, o.y * S - r, r * 2, r * 2);
+  }
+  fx.globalCompositeOperation = 'source-over';
+  fx.globalAlpha = 1;
+  drawStars(t); drawBirds(t, dt); drawFlowers(t);
+  if (t > nextBird) { if (night < .1 && dusk < .8) flock(-10, S * rnd(.2, .34)); nextBird = t + rnd(20, 34); }
+  if (night > .9 && t > nextStar) { if (nextStar) shoot(rnd(.1, .9) * L, rnd(.03, .15) * S); nextStar = t + rnd(3.5, 8); }
+  if (t > 1.6 && !burst) {
+    const [mx, my] = toScreen(657, 400), sz = 270 / cam.vh * S, open = t > SHOWN - 1;
+    for (const o of swarm) {
+      const k = ease((t - 1.8 - o.lag) / (MEET - 1.8)); if (k <= 0) continue;
+      const ang = o.p + o.d * t * o.w, ox = mx + Math.cos(ang) * sz * .3 * o.r, oy = my + o.h * sz * .5 + Math.sin(ang) * sz * .07;
+      const sx = o.d < 0 ? -40 : L + 40, sy = S * (.5 + o.y0) + Math.sin(t * 2 + o.p) * 18 * u;
+      const x = mix(sx, ox, k), y = mix(sy, oy, k) - Math.sin(k * Math.PI) * 26 * u;
+      if (open) petals.push(petal(x, y, -Math.sin(ang) * o.d * rnd(60, 150) * u + rnd(10, 70), rnd(-80, 10) * u, { s: o.s * u, k: o.k, f: o.f + t * 3 }));
+      else drawPetal(o, x, y, o.s * u, t * 1.6 + o.p, o.f + t * 3, .95);
+    }
+    if (open) burst = true;
+  }
+  // de temps en temps, un pétale passe
+  if (t > SHOWN && Math.random() < dt * .7) petals.push(petal(-20, rnd(.1, .8) * S, rnd(45, 95) * u, rnd(-14, 10) * u, { s: rnd(5, 12) * u, life: 14 }));
+  for (const p of petals) {
+    p.age += dt; p.vx = mix(p.vx, 46 * u, dt * .7); p.vy = mix(p.vy, (14 + 22 * Math.sin(t * 1.4 + p.f)) * u, dt * 1.1);
+    p.x += p.vx * dt; p.y += p.vy * dt; p.a += p.va * dt; p.f += p.vf * dt;
+    drawPetal(p, p.x, p.y, p.s, p.a, p.f, .95 * clamp(p.age * 5, 0, 1) * clamp((p.life - p.age) / 1.2, 0, 1));
+  }
+  petals = petals.filter(p => p.age < p.life && p.x < L + 40);
+  drawHearts(t); drawFlies(t, dt); drawHint(t);
+  fx.globalAlpha = 1;
+}
+
+// ===== ce qu'elle touche répond =====
+const flowers = [], birds = [], stars = []; let hearts = [], nextBird = 15, nextStar = 0;
+const buzz = p => { try { if (navigator.userActivation?.hasBeenActive !== false) navigator.vibrate?.(p); } catch (_) {} };
+const hillAt = x => { const X = [0, 90, 180, 330, 480, 600, 750, 930, 1100, 1289], Y = [150, 150, 195, 283, 305, 325, 372, 385, 440, 462]; let i = 0; while (i < 8 && x > X[i + 1]) i++; return mix(Y[i], Y[i + 1], clamp((x - X[i]) / (X[i + 1] - X[i]), 0, 1)); };
+const ridgeAt = x => 255 + .4 * x - .000065 * x * x;
+const depthAt = (x, y) => .8 + 1.2 * clamp((y - ridgeAt(x)) / (IH - ridgeAt(x)), 0, 1);
+function tap(X, Y) {
+  const x = cam.cx + (X / L - .5) * cam.vw + cam.px, y = cam.cy + (Y / S - .5) * cam.vh + cam.py;
+  if (T > SHOWN && x > 585 && x < 722 && y > 250 && y < 535) { if (!hearts.length) { hearts.push(newHeart()); buzz([35, 110, 55]); } }
+  else if (y > ridgeAt(x) - 4) { for (let i = 0; i < 3; i++) flowers.push(newFlower(x + (i ? rnd(-30, 30) : 0), y + (i ? rnd(-5, 14) : 0), i * .16)); if (flowers.length > 60) flowers.splice(0, 3); buzz(12); }
+  else if (y < hillAt(x)) { if (night > .5) shoot(X, Y); else flock(X, Y); }
+  else return;
+  if (T > SHOWN) played = true;
+}
+// --- fleurs : marguerites et petites fleurs roses, plus grandes et plus floues vers nous ---
+const FLO = [['#fffaf0', '#f5b93c', 11], ['#ffd3dc', '#e8956b', 6], ['#fff0cf', '#e09a2e', 8]].map(([c, m, n]) => mk(96, 96, g => {
+  g.translate(48, 48);
+  for (let i = 0; i < n; i++) { g.save(); g.rotate(i / n * Math.PI * 2 + rnd(-.08, .08)); const l = g.createLinearGradient(0, 0, 0, -42); l.addColorStop(0, '#e9c9a0'); l.addColorStop(.5, c); g.fillStyle = l; g.beginPath(); g.ellipse(0, -25, n > 7 ? 7.5 : 12, 18, 0, 0, 7); g.fill(); g.restore(); }
+  const r = g.createRadialGradient(-3, -4, 1, 0, 0, 12); r.addColorStop(0, '#ffe08a'); r.addColorStop(1, m); g.fillStyle = r; g.beginPath(); g.arc(0, 0, 11, 0, 7); g.fill();
+}));
+const newFlower = (x, y, d) => ({ x, y, d: depthAt(x, y), t: T + d, k: Math.random() * 3 | 0, s: rnd(.8, 1.25), h: rnd(20, 34), p: rnd(0, 7), a: rnd(-.5, .5) });
+function drawFlowers(t) {
+  for (const f of [...flowers].sort((a, b) => a.y - b.y)) {
+    const g = 1 - Math.pow(1 - clamp((t - f.t) / 1.1, 0, 1), 3); if (g <= 0) continue;
+    const z = S / cam.vh * f.s * (.45 + (f.d - .8) * .95), X = ((f.x - cam.px * f.d - cam.cx) / cam.vw + .5) * L, Y = ((f.y - cam.py * f.d - cam.cy) / cam.vh + .5) * S;
+    let w = Math.sin(t * 1.7 + f.x * .02 + f.p) * 3 + 2; for (const q of gusts) w += q.d * q.f * 26 * Math.exp(-(((f.x - q.x) / 190) ** 2) - ((f.y - q.y) / 150) ** 2);
+    const hx = X + w * z, hy = Y - f.h * g * z, b = clamp((t - f.t - .45) / .8, 0, 1), o = b <= 0 ? 0 : 1 + Math.pow(2, -9 * b) * Math.sin((b * 9 - .75) * 2.1) * -1;
+    fx.strokeStyle = night > .5 ? '#1b3040' : '#4e7a35'; fx.lineWidth = 1.7 * z; fx.lineCap = 'round'; fx.beginPath(); fx.moveTo(X, Y); fx.quadraticCurveTo(X, Y - f.h * .6 * g * z, hx, hy); fx.stroke();
+    fx.save(); fx.translate(hx, hy); fx.rotate(f.a + w * .02); fx.scale(o, o * .82); const r = 10 * z; fx.drawImage(FLO[f.k], -r, -r, r * 2, r * 2); fx.restore();
+    if (night > 0) { fx.globalAlpha = night * .3 * o; fx.globalCompositeOperation = 'lighter'; const q = 26 * z; fx.drawImage(DOT, hx - q, hy - q, q * 2, q * 2); fx.globalAlpha = 1; fx.globalCompositeOperation = 'source-over'; }
+  }
+}
+// --- oiseaux ---
+function flock(X, Y) { const d = X < L / 2 ? 1 : -1, n = 7; if (birds.length > 20) return; for (let i = 0; i < n; i++) birds.push({ x: X - d * (i + 1 >> 1) * rnd(16, 24) * S / 412, y: Y + (i % 2 ? 1 : -1) * (i + 1 >> 1) * rnd(6, 11) * S / 412, v: d * rnd(62, 74), s: rnd(5, 8), p: rnd(0, 7), t: T }); }
+function drawBirds(t, dt) {
+  const u = S / 412; fx.lineCap = fx.lineJoin = 'round';
+  for (const b of birds) {
+    b.x += b.v * u * dt; b.y -= (9 + 5 * Math.sin(t + b.p)) * u * dt;
+    const w = Math.sin(t * 9 + b.p) * (Math.sin(t * .9 + b.p) > -.3 ? 1 : .15), s = b.s * u;
+    fx.strokeStyle = `rgba(38,48,66,${.75 * clamp((t - b.t) * 2, 0, 1)})`; fx.lineWidth = 1.5 * u; fx.beginPath(); fx.moveTo(b.x - s, b.y - w * s * .6); fx.quadraticCurveTo(b.x - s * .4, b.y - s * .35 * w - s * .15, b.x, b.y); fx.quadraticCurveTo(b.x + s * .4, b.y - s * .35 * w - s * .15, b.x + s, b.y - w * s * .6); fx.stroke();
+  }
+  for (let i = birds.length; i--;) if (birds[i].x < -60 || birds[i].x > L + 60 || birds[i].y < -40) birds.splice(i, 1);
+}
+// --- étoiles filantes ---
+const shoot = (x, y) => stars.push({ x, y, t: T, d: x > L * .5 ? 1 : -1 });
+function drawStars(t) {
+  const u = S / 412;
+  for (const s of stars) {
+    const a = (t - s.t) / 1.1, k = 1 - Math.pow(1 - a, 2), x = s.x + s.d * 210 * u * k, y = s.y + 62 * u * k, l = 95 * u * Math.sin(Math.min(1, a) * Math.PI), al = Math.sin(clamp(a, 0, 1) * Math.PI);
+    const g = fx.createLinearGradient(x, y, x - s.d * l, y - l * .3); g.addColorStop(0, `rgba(255,250,232,${al})`); g.addColorStop(1, 'rgba(190,210,255,0)');
+    fx.strokeStyle = g; fx.lineWidth = 2 * u; fx.lineCap = 'round'; fx.beginPath(); fx.moveTo(x, y); fx.lineTo(x - s.d * l, y - l * .3); fx.stroke();
+    fx.globalAlpha = al; fx.drawImage(DOT, x - 9 * u, y - 9 * u, 18 * u, 18 * u); fx.globalAlpha = 1;
+  }
+  for (let i = stars.length; i--;) if (t - stars[i].t > 1.1) stars.splice(i, 1);
+}
+// --- le cœur de pétales, autour d'eux ---
+const newHeart = () => ({ t: T, p: Array.from({ length: 112 }, (_, i) => ({ a: .72 + i / 111 * (Math.PI * 2 - 1.44), j: rnd(-7, 7), l: rnd(0, .5), s: rnd(7, 12), k: i % 3, f: rnd(0, 7), r: rnd(0, 7) })) });
+function drawHearts(t) {
+  hearts = hearts.filter(q => {
+    const age = t - q.t, end = age > 4.4, b = age - 1.6, beat = b > 0 ? .07 * (Math.exp(-(((b % 1.05 - .12) / .09) ** 2)) + .6 * Math.exp(-(((b % 1.05 - .38) / .1) ** 2))) : 0;
+    const [mx, my] = toScreen(657, 388), z = S / cam.vh * 9.6 * (1 + beat), u = S / 412;
+    fx.globalCompositeOperation = 'lighter'; fx.globalAlpha = .16 * ease(age) * (1 - ease((age - 3.6) / .8)) * (1 + beat * 8); fx.drawImage(DOT, mx - z * 26, my - z * 26, z * 52, z * 52); fx.globalAlpha = 1; fx.globalCompositeOperation = 'source-over';
+    for (const o of q.p) {
+      const k = 1 - Math.pow(1 - clamp((age - o.l) / 1.1, 0, 1), 3), sw = (1 - k) * 2.6, hx = 16 * Math.sin(o.a) ** 3 * z + o.j, hy = -(13 * Math.cos(o.a) - 5 * Math.cos(2 * o.a) - 2 * Math.cos(3 * o.a) - Math.cos(4 * o.a) + 1) * z + o.j;
+      const x = mx + (hx * Math.cos(sw) - hy * Math.sin(sw)) * k, y = my + (hx * Math.sin(sw) + hy * Math.cos(sw)) * k;
+      if (end) petals.push(petal(x, y, hx * .7 + rnd(-10, 30), hy * .5 - 20, { s: o.s * u, k: o.k, f: o.f + t * 2.2, a: o.r + t * .5 }));
+      else drawPetal(o, x, y, o.s * u, o.r + t * .5, o.f + t * 2.2, .97 * k);
+    }
+    return !end;
+  });
+}
+// --- lucioles : elles sortent de l'herbe la nuit, suivent le doigt, et écrivent un mot dans le ciel ---
+let word = [];
+function prepWord() {
+  const c = document.createElement('canvas'); c.width = 640; c.height = 200; const g = c.getContext('2d', { willReadFrequently: true });
+  g.font = '700 150px Caveat,"Segoe Script",cursive'; const k = Math.min(1, 610 / g.measureText(LUCIOLES).width); g.font = `700 ${150 * k}px Caveat,"Segoe Script",cursive`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(LUCIOLES, 320, 95);
+  const d = g.getImageData(0, 0, 640, 200).data, all = []; for (let y = 0; y < 200; y += 2) for (let x = 0; x < 640; x += 2) if (d[(y * 640 + x) * 4 + 3] > 150) all.push([x, y]);
+  // points bien répartis : on garde ceux qui ne sont pas trop proches
+  word = []; for (let i = all.length; i--;) { const j = Math.random() * (i + 1) | 0; [all[i], all[j]] = [all[j], all[i]]; }
+  for (const p of all) if (word.length < 210 && !word.some(q => Math.hypot(q[0] - p[0], q[1] - p[1]) < 9.5)) word.push(p);
+  word = word.map(([x, y]) => [895 + (x - 320) * .5, 278 + (y - 100) * .5]);
+}
+document.fonts?.load('700 40px Caveat').catch(() => {}).then(prepWord); 
+const flies = Array.from({ length: 265 }, (_, i) => { const x = rnd(180, 1140); return { x, y: Math.min(700, ridgeAt(x) + rnd(-95, 170)), p: rnd(0, 7), q: rnd(0, 7), w: rnd(.3, .9), r: rnd(2.6, 5), l: rnd(0, 2.2), amb: i < 55, ox: 0, oy: 0 }; });
+function drawFlies(t, dt) {
+  if (night < .05) return;
+  const u = S / 412, W2 = hour, fit = clamp((cam.vw / 2 - 80) / 325, .4, 1);   // le mot tient dans l'écran, même moins large fx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < flies.length; i++) {
+    const f = flies[i], tg = word[i - 55], k = tg ? ease((W2 - 27 - f.l) / 4) * (1 - ease((W2 - 44 - f.l) / 4)) : 0;
+    const born = f.amb ? night : k > 0 ? Math.min(1, k * 4) : 0; if (born <= 0) continue;
+    let ix = f.x + Math.sin(t * f.w + f.p) * 34 + Math.sin(t * f.w * 2.3 + f.q) * 10, iy = f.y + Math.cos(t * f.w * .8 + f.q) * 20;
+    if (k > 0) { ix = mix(ix, 731 + (tg[0] - 731) * fit + Math.sin(t * 2 + f.p) * .7, k); iy = mix(iy, 278 + (tg[1] - 278) * fit + Math.cos(t * 1.7 + f.q) * .7, k) - Math.sin(k * Math.PI) * 30; }
+    let [x, y] = toScreen(ix, iy);
+    const gx = fingerAt && k < .1 ? (fingerAt[0] + Math.cos(t * 2 * f.w + f.p) * 38 * u - x) * .8 : 0, gy = fingerAt && k < .1 ? (fingerAt[1] + Math.sin(t * 2.4 * f.w + f.q) * 38 * u - y) * .8 : 0;
+    f.ox = mix(f.ox, gx, dt * 1.6); f.oy = mix(f.oy, gy, dt * 1.6); x += f.ox; y += f.oy;
+    const pulse = k > .8 ? .8 + .2 * Math.sin(t * 3 + f.p) : .35 + .65 * Math.pow(.5 + .5 * Math.sin(t * 1.6 * f.w + f.p * 3), 2), r = f.r * u * (k > 0 ? mix(1.9, 1.15 * fit * fit, k) : 1.9);
+    fx.globalAlpha = born * pulse; fx.drawImage(FLY, x - r * 2, y - r * 2, r * 4, r * 4);
+  }
+  fx.globalAlpha = 1; fx.globalCompositeOperation = 'source-over';
+}
+const FLY = mk(64, 64, g => { const r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, 'rgba(255,255,225,1)'); r.addColorStop(.16, 'rgba(255,238,140,.95)'); r.addColorStop(.4, 'rgba(255,205,80,.28)'); r.addColorStop(1, 'rgba(255,190,60,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); });
+function drawHint(t) {
+  const a = ease((t - SHOWN - 4) / 1.5) * (played ? 0 : 1) * (1 - ease((t - SHOWN - 13) / 1.5)); if (a <= 0) return;
+  fx.font = `italic ${17 * S / 412}px Georgia,"Times New Roman",serif`; fx.textAlign = 'center'; fx.shadowColor = 'rgba(0,0,0,.7)'; fx.shadowBlur = 8; fx.fillStyle = `rgba(255,246,230,${.85 * a})`; fx.fillText(INDICE, L / 2, S * .93); fx.shadowBlur = 0;
+}
+
+function paint(t) {
+  if (!gl) {   // pas de WebGL : la scène fixe
+    const g = cg.getContext('2d'), k = cg.width / cam.vw, x = cg.width / 2 - cam.cx * k, y = cg.height / 2 - cam.cy * k;
+    g.drawImage(decor, x, y, IW * k, IH * k); g.globalAlpha = ease((t - SHOW) / (SHOWN - SHOW)); g.drawImage(couple, x + SPR[0] * k, y + SPR[1] * k, SPR[2] * k, SPR[3] * k); g.globalAlpha = 1; return;
+  }
+  gl.uniform2f(U.c, cam.cx, cam.cy); gl.uniform2f(U.v, cam.vw, cam.vh); gl.uniform2f(U.par, cam.px, cam.py);
+  gl.uniform1f(U.t, t); gl.uniform1f(U.show, clamp((t - SHOW) / (SHOWN - SHOW), 0, 1));
+  gl.uniform1f(U.glow, .5 * ease((t - MEET + .6) / 1.8) * (1 - ease((t - SHOWN + .8) / 3.2)));
+  gl.uniform1f(U.dusk, dusk); gl.uniform1f(U.night, night);
+  gusts.forEach((g, i) => gl.uniform4f(U['g' + i], g.x, g.y, g.f * Math.sin(Math.min(1, g.f) * 2), g.d));
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = clamp((now - last) / 1000, 0, .06); last = now;
+  if (started) T += dt;
+  for (const g of gusts) { g.f *= Math.exp(-dt * 1.3); g.x += g.d * 130 * dt; }
+  const q = Math.exp(-dt * .55); tiltX *= q; tiltY *= q;
+  cam = view(T, L / S); daytime(T); paint(T); particles(T, dt);
+}
+
+// ===== capteurs =====
+let since = 0;
+addEventListener('deviceorientation', e => {   // téléphone couché alors que l'écran est verrouillé en portrait
+  if (started || e.gamma === null) return;
+  if (!(Math.abs(e.gamma) > 50 && (Math.abs(e.beta) < 45 || Math.abs(e.beta) > 135))) { since = 0; return; }
+  const n = performance.now(); since = since || n;
+  if (n - since > 350) { side = (e.gamma < 0) === (Math.abs(e.beta) < 90) ? 1 : -1; layout(); start(); }
+});
+addEventListener('devicemotion', e => {        // petits mouvements de la main : la colline a de la profondeur
+  const r = e.rotationRate; if (!started || !r || r.beta === null) return;
+  const dt = Math.min(.05, (e.interval || 16) / 1000), s = land ? ((screen.orientation?.angle ?? 90) === 270 ? -1 : 1) : side;
+  tiltX = clamp(tiltX + s * r.beta * dt * .8, -16, 16); tiltY = clamp(tiltY - s * r.gamma * dt * .5, -7, 7);
+});
+addEventListener('resize', layout);
+
+// fond d'écran (portrait) : cadré sur le couple
+window.wallpaper = (W, H) => {
+  const keep = [cg.width, cg.height, cam], c = document.createElement('canvas'); c.width = W; c.height = H;
+  const vh = 640, vw = vh * W / H;
+  cg.width = W; cg.height = H; gl?.viewport(0, 0, W, H); cam = { cx: 656, cy: 400, vw, vh, px: 0, py: 0 };
+  paint(Math.max(T, SHOWN + 4)); c.getContext('2d').drawImage(cg, 0, 0);
+  [cg.width, cg.height, cam] = keep; gl?.viewport(0, 0, cg.width, cg.height);
+  return c;
+};
+
+initGL(); layout();
+if (qs.has('skip') || qs.has('t')) start();
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
