@@ -1,359 +1,323 @@
 <!DOCTYPE html>
-<!-- La plage : une plage vue d'en haut, en caractères. Les vagues montent et se retirent ;
-     après la première vague, « love u rihab » apparaît dans le sable mouillé.
-     Un couple est allongé sur le sable sec, main dans la main ; l'eau ne les atteint jamais. Toujours en lumière dorée.
-     Tests : ?skip (message déjà écrit), ?t=13 (horloge en secondes), ?still (image figée), ?cols=140, ?raw (dessin du couple avant conversion) -->
+<!-- La plage : nous deux assis dans le sable, de dos, face au coucher du soleil. Toujours en lumière dorée.
+     Chaque vague monte, efface le sable et y laisse un nouveau message en se retirant.
+     Elle peut écrire dans le sable avec son doigt (la mer attend qu'elle ait fini, l'efface, puis répond par un cœur),
+     toucher le couple (cœurs), le ciel (mouette), la mer (éclats de lumière).
+     Images : plage.webp (la plage vide), couple.webp (nous deux + notre ombre, détourés).
+     Tests : ?skip (premier message déjà écrit), ?t=13 (avance de 13 s), ?still (image figée) -->
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@800&family=JetBrains+Mono:wght@600&display=swap" rel="stylesheet">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <style>
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
-  canvas { display: block; width: 100%; height: 100%; }
+  @font-face { font-family: Caveat; src: url(caveat.woff2) format('woff2'); font-weight: 400 700; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #2b1a10; }
+  #s { position: absolute; inset: 0; margin: auto; height: 100%; max-width: 62vh; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; opacity: 0; transition: opacity 1.6s; }
+  #s.on { opacity: 1; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  #h { position: absolute; left: 0; right: 0; bottom: max(1.6%, env(safe-area-inset-bottom)); text-align: center; font: 600 22px Caveat, cursive; color: #fff3dc; text-shadow: 0 1px 6px rgba(70,35,10,.75); opacity: 0; transition: opacity 1.4s; pointer-events: none; }
+  #h.on { opacity: .95; }
 </style>
 </head>
 <body>
-<canvas id="c"></canvas>
+<div id="s"><canvas id="c"></canvas><canvas id="o"></canvas><div id="h"></div></div>
 <script>
 {
-const cv = document.getElementById('c'), ctx = cv.getContext('2d');
-const qs = new URLSearchParams(location.search);
+// ——— à personnaliser ———
+const MESSAGES = [['love u', 'rihab'], ['dima', 'bjouj'], '♥']; // une vague = un message (deux lignes, ou un cœur)
+const INDICE = 'écris dans le sable avec ton doigt';
+const CYCLE = 16; // secondes entre deux vagues
+// ————————————————————————
 
-const SX = .55, SY = .835; // orientation du rivage : mer en haut, plage en bas, message presque à plat
-const COLS = +qs.get('cols') || 120; // densité : colonnes de caractères sur la largeur du téléphone
-const RAMP = [...' .:~+ox0O8@'], SRAMP = [...' ..::\'*o'], NS = SRAMP.length - 1, NR = RAMP.length - 1, ASP = .6, CYCLE = 14, LV = 16;
-const PALS = {
-  gold: { foamA: [90,200,195], foamB: [245,250,248], sea: [25,95,120], shal: [60,190,180], sand: [240,185,95], wet: [120,95,70], txt: [255,232,190] }
-};
-let W, H, cols, rows, cw, ch, tSim = qs.has('t') ? +qs.get('t') : qs.has('skip') ? CYCLE * .75 : 0, lastNow = 0, lastDraw = 0;
-
-function hash(i, j) { let h = Math.imul(i | 0, 374761393) + Math.imul(j | 0, 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
-function vn(x, y) {
-  const xi = Math.floor(x), yi = Math.floor(y); let fx = x - xi, fy = y - yi; fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy);
-  const a = hash(xi, yi), b = hash(xi + 1, yi), c = hash(xi, yi + 1), d = hash(xi + 1, yi + 1); return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
-}
-function fbm(x, y) { return (vn(x, y) * .5 + vn(x * 2.03 + 17, y * 2.03 + 9) * .25 + vn(x * 4.1 + 31, y * 4.1 + 5) * .125) / .875; }
-const sm = (a, b, x) => { x = Math.max(0, Math.min(1, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
-
-// Le message, dessiné une fois dans un masque puis lu case par case
-const LINES = ['love u', 'rihab'], MW = 800, MH = 520, LU = 1.0, LS = .44; let MASK = null; // deux lignes : plus grand, donc lisible en caractères
-function buildMask() {
-  const m = document.createElement('canvas'); m.width = MW; m.height = MH; const g = m.getContext('2d');
-  g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  let fs = 200; g.font = `800 ${fs}px Figtree,"Arial Black",sans-serif`;
-  const tw = Math.max(...LINES.map(l => g.measureText(l).width)); fs = Math.min(fs * MW * .92 / tw, MH * .48); g.font = `800 ${fs}px Figtree,"Arial Black",sans-serif`;
-  LINES.forEach((l, i) => g.fillText(l, MW / 2, MH / 2 + (i - .5) * fs * 1.02));
-  const d = g.getImageData(0, 0, MW, MH).data; MASK = new Uint8Array(MW * MH); for (let i = 0; i < MW * MH; i++) MASK[i] = d[i * 4 + 3];
-}
-// Le couple allongé sur le sable sec, vu d'en haut : dessiné une fois en vraies formes (volumes, peau, maillots, serviettes),
-// puis lu case par case et converti en caractères colorés. La mer ne monte jamais jusqu'à eux.
-const PW = 600, PH = 320, PU = .6, PS = .32; // toile du couple : 600 × 320 px = .6 × .32 en unités d'écran
-const CRAMP = [...'.:-=+*#%@'];
-let COUPLE = [], OCC = null, SHD = null;
-
-function drawCouple() {
-  const cvs = document.createElement('canvas'); cvs.width = PW; cvs.height = PH; const g = cvs.getContext('2d');
-  const sil = document.createElement('canvas'); sil.width = PW; sil.height = PH; const gs = sil.getContext('2d');
-  const tw = document.createElement('canvas'); tw.width = PW; tw.height = PH; const gt = tw.getContext('2d');
-  const X0 = 52; // sommet des têtes ; x = le long du corps (têtes à gauche), y = en travers (mer en haut)
-
-  // contour lisse d'un corps symétrique : pts = [[x, demi-largeur], ...]
-  function outline(c, cy, pts) {
-    const top = pts.map(([x, w]) => [x, cy - w]), bot = pts.map(([x, w]) => [x, cy + w]).reverse(), all = [...top, ...bot];
-    c.beginPath(); c.moveTo((all[0][0] + all[all.length - 1][0]) / 2, (all[0][1] + all[all.length - 1][1]) / 2);
-    for (let i = 0; i < all.length; i++) { const a = all[i], b = all[(i + 1) % all.length]; c.quadraticCurveTo(a[0], a[1], (a[0] + b[0]) / 2, (a[1] + b[1]) / 2); }
-    c.closePath();
-  }
-  function capsule(c, x1, y1, x2, y2, w1, w2) {
-    const a = Math.atan2(y2 - y1, x2 - x1), nx = -Math.sin(a), ny = Math.cos(a);
-    c.beginPath();
-    c.moveTo(x1 + nx * w1, y1 + ny * w1); c.lineTo(x2 + nx * w2, y2 + ny * w2);
-    c.arc(x2, y2, w2, a + Math.PI / 2, a - Math.PI / 2, true);
-    c.lineTo(x1 - nx * w1, y1 - ny * w1);
-    c.arc(x1, y1, w1, a - Math.PI / 2, a + Math.PI / 2, true);
-    c.closePath();
-  }
-  // volume : sombre sur les bords, reflet du soleil côté mer (haut-gauche)
-  function shade(c, x1, y1, x2, y2, w, base) {
-    const a = Math.atan2(y2 - y1, x2 - x1), nx = -Math.sin(a) * w, ny = Math.cos(a) * w, mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
-    c.fillStyle = base; c.fill();
-    if (!w) return;
-    const gr = c.createLinearGradient(mx - nx, my - ny, mx + nx, my + ny);
-    gr.addColorStop(0, 'rgba(40,20,10,.45)'); gr.addColorStop(.3, 'rgba(255,240,220,.28)');
-    gr.addColorStop(.55, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(40,20,10,.55)');
-    c.fillStyle = gr; c.fill();
-  }
-  function limb(c, pts, ws, skin, solid) { // membre en plusieurs segments
-    for (let i = 0; i < pts.length - 1; i++) {
-      capsule(c, ...pts[i], ...pts[i + 1], ws[i], ws[i + 1]);
-      if (solid) { c.fillStyle = '#000'; c.fill(); } else shade(c, ...pts[i], ...pts[i + 1], Math.max(ws[i], ws[i + 1]), skin);
-    }
-  }
-  function towel(cy, c1, c2) {
-    for (const [c, solid] of [[g, false], [gt, true]]) {
-      c.save(); c.translate(PW / 2, cy); c.rotate(cy < PH / 2 ? -.025 : .03);
-      c.fillStyle = solid ? '#000' : c1; c.fillRect(-275, -58, 550, 116);
-      if (!solid) {
-        c.fillStyle = c2; for (let i = -245; i < 275; i += 60) c.fillRect(i, -58, 24, 116);
-        c.fillStyle = 'rgba(255,255,255,.12)'; c.fillRect(-275, -58, 550, 10);
-      }
-      c.restore();
-    }
-  }
-
-  // Un corps allongé sur le dos, habillé. side = côté de l'autre (+1 : il est en dessous, -1 : elle est au-dessus)
-  function person(cy, o, side) {
-    const sk = o.skin, sw = o.shoulder;
-    const torso = [[X0 + 70, 9], [X0 + 82, sw], [X0 + 130, o.chest], [X0 + 185, o.waist], [X0 + 232, o.hips], [X0 + 262, o.hips - 4]];
-    const legs = s => [[X0 + 248, cy + s * o.leg], [X0 + 370, cy + s * (o.leg + 1)], [X0 + 466, cy + s * (o.leg + 3)]];
-    const armOut = [[X0 + 90, cy - side * (sw - 9)], [X0 + 195, cy - side * (sw + 7)], [X0 + 282, cy - side * (sw + 4)]];
-    // bras du côté de l'autre : il prend la main de l'autre, entre les deux serviettes
-    const armIn = [[X0 + 90, cy + side * (sw - 9)], [X0 + 190, cy + side * (sw + 12)], [X0 + 296, PH / 2 - side * 4]];
-    const handIn = [X0 + 306, PH / 2 - side * 4], handOut = [X0 + 293, cy - side * (sw + 4)];
-    return (c, solid) => {
-      const fill = x => { if (solid) { c.fillStyle = '#000'; c.fill(); } else x(); };
-      const cloth = (base) => fill(() => { c.fillStyle = base; c.fill(); });
-      // pieds nus (orteils vers le ciel : vus d'en haut, des ovales courts)
-      for (const s of [-1, 1]) {
-        c.beginPath(); c.ellipse(X0 + 482, cy + s * (o.leg + 6), 15, 8, s * .35, 0, 7);
-        fill(() => { const gr = c.createRadialGradient(X0 + 478, cy + s * (o.leg + 4), 2, X0 + 482, cy + s * (o.leg + 6), 15); gr.addColorStop(0, o.light); gr.addColorStop(1, sk); c.fillStyle = gr; c.fill(); });
-      }
-      // cheveux sous la tête
-      if (o.long) {
-        c.beginPath(); c.moveTo(X0 + 40, cy - 30);
-        c.bezierCurveTo(X0 - 10, cy - 62, X0 - 60, cy - 50, X0 - 52, cy - 8);
-        c.bezierCurveTo(X0 - 60, cy + 30, X0 - 20, cy + 64, X0 + 40, cy + 30); c.closePath();
-        fill(() => {
-          const gr = c.createRadialGradient(X0 + 10, cy - 10, 8, X0 - 5, cy, 62); gr.addColorStop(0, o.hair2); gr.addColorStop(1, o.hair); c.fillStyle = gr; c.fill();
-          c.strokeStyle = 'rgba(120,80,50,.35)'; c.lineWidth = 2;
-          for (let i = 0; i < 9; i++) { const a = (i / 8 - .5) * 2.2; c.beginPath(); c.moveTo(X0 + 18, cy + a * 10); c.quadraticCurveTo(X0 - 20, cy + a * 30, X0 - 44, cy + a * 26); c.stroke(); }
-        });
-      } else {
-        c.beginPath(); c.ellipse(X0 + 26, cy, 30, 27, 0, 0, 7); cloth(o.hair);
-      }
-      if (o.dress) {
-        // robe longue : du cou aux chevilles, elle s'étale un peu autour des jambes, avec des plis
-        const dress = [...torso.slice(0, 5), [X0 + 300, o.hips + 3], [X0 + 390, o.hips + 6], [X0 + 470, o.hips + 8]];
-        outline(c, cy, dress);
-        fill(() => {
-          c.fillStyle = o.suit; c.fill();
-          const gr = c.createLinearGradient(0, cy - o.hips - 8, 0, cy + o.hips + 8);
-          gr.addColorStop(0, 'rgba(40,10,20,.4)'); gr.addColorStop(.25, 'rgba(255,230,235,.25)'); gr.addColorStop(.6, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(40,10,20,.45)');
-          c.fillStyle = gr; c.fill();
-          c.save(); outline(c, cy, dress); c.clip();
-          for (let i = 0; i < 7; i++) { // plis, du bassin à l'ourlet
-            const y = cy + (i / 6 - .5) * 70; c.beginPath(); c.moveTo(X0 + 240, cy + (y - cy) * .4); c.quadraticCurveTo(X0 + 360, y + 4 * Math.sin(i * 2), X0 + 470, y);
-            c.strokeStyle = i % 2 ? 'rgba(60,10,25,.28)' : 'rgba(255,220,230,.22)'; c.lineWidth = 5; c.stroke();
-          }
-          c.fillStyle = 'rgba(60,10,25,.25)'; c.fillRect(X0 + 182, cy - 40, 6, 80); // la taille
-          c.restore();
-        });
-      } else {
-        // pantalon : deux jambes, ceinture
-        for (const s of [-1, 1]) { const L = legs(s); for (let i = 0; i < 2; i++) { capsule(c, ...L[i], ...L[i + 1], [22, 15, 12][i], [22, 15, 12][i + 1]); fill(() => shade(c, ...L[i], ...L[i + 1], 18, o.pants)); } }
-        c.beginPath(); c.rect(X0 + 228, cy - o.hips, 36, o.hips * 2); cloth(o.pants);
-        if (!solid) {
-          c.fillStyle = 'rgba(0,0,0,.18)'; c.fillRect(X0 + 262, cy - 2, 90, 4); // entrejambe
-          c.fillStyle = '#4a3020'; c.fillRect(X0 + 228, cy - o.hips, 8, o.hips * 2); // ceinture
-        }
-        // chemise : torse jusqu'aux hanches
-        outline(c, cy, [...torso.slice(0, 4), [X0 + 236, o.hips + 1]]);
-        fill(() => {
-          c.fillStyle = o.suit; c.fill();
-          const gr = c.createLinearGradient(0, cy - sw, 0, cy + sw);
-          gr.addColorStop(0, 'rgba(30,40,60,.35)'); gr.addColorStop(.28, 'rgba(255,255,255,.3)'); gr.addColorStop(.6, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(30,40,60,.4)');
-          c.fillStyle = gr; c.fill();
-          c.fillStyle = 'rgba(60,70,90,.35)'; c.fillRect(X0 + 84, cy - 1.5, 150, 3); // patte de boutonnage
-          c.fillStyle = 'rgba(60,70,90,.5)'; for (let x = X0 + 100; x < X0 + 230; x += 26) { c.beginPath(); c.arc(x, cy, 2.5, 0, 7); c.fill(); }
-          c.beginPath(); c.moveTo(X0 + 72, cy - 14); c.lineTo(X0 + 100, cy); c.lineTo(X0 + 72, cy + 14); c.strokeStyle = 'rgba(60,70,90,.45)'; c.lineWidth = 3; c.stroke(); // col
-        });
-      }
-      // bras : manches longues pour elle ; manches retroussées au coude pour lui
-      for (const A of [armOut, armIn]) for (let i = 0; i < 2; i++) {
-        capsule(c, ...A[i], ...A[i + 1], [10, 9, 7][i], [10, 9, 7][i + 1]);
-        const sleeve = o.dress || i === 0;
-        fill(() => shade(c, ...A[i], ...A[i + 1], 10, sleeve ? o.suit : sk));
-        if (!solid && !o.dress && i === 0) { capsule(c, A[1][0] - 10, A[1][1], A[1][0] + 4, A[1][1], 10, 10); c.fillStyle = o.suit; c.fill(); c.fillStyle = 'rgba(30,40,60,.25)'; c.fill(); } // revers de manche
-      }
-      for (const [hx, hy] of [handOut, handIn]) { c.beginPath(); c.ellipse(hx, hy, 11, 8, 0, 0, 7); fill(() => { c.fillStyle = o.light; c.fill(); }); }
-      // cou et visage
-      capsule(c, X0 + 52, cy, X0 + 76, cy, 9, 10); fill(() => shade(c, X0 + 64, cy - 10, X0 + 64, cy + 10, 0, sk));
-      c.beginPath(); c.ellipse(X0 + 36, cy, 27, 21, 0, 0, 7);
-      fill(() => { const gr = c.createRadialGradient(X0 + 34, cy - 7, 3, X0 + 36, cy, 28); gr.addColorStop(0, o.light); gr.addColorStop(.7, sk); gr.addColorStop(1, o.dark); c.fillStyle = gr; c.fill(); });
-      if (solid) return;
-      // détails : cheveux sur le front, lunettes de soleil ou yeux fermés
-      c.beginPath(); c.ellipse(X0 + 14, cy, 12, 19, 0, 0, 7); c.fillStyle = o.hair; c.fill();
-      if (o.glasses) { c.fillStyle = '#1a1a1e'; c.beginPath(); c.ellipse(X0 + 34, cy - 9, 6, 7, 0, 0, 7); c.ellipse(X0 + 34, cy + 9, 6, 7, 0, 0, 7); c.fill(); }
-      else {
-        c.strokeStyle = o.dark; c.lineWidth = 2; for (const s of [-1, 1]) { c.beginPath(); c.moveTo(X0 + 34, cy + s * 5); c.lineTo(X0 + 34, cy + s * 13); c.stroke(); }
-        c.fillStyle = '#b85a5a'; c.beginPath(); c.ellipse(X0 + 54, cy, 3, 6, 0, 0, 7); c.fill();
-      }
-    };
-  }
-  const her = { skin: '#dca67f', light: '#f2c9a4', dark: '#a8724e', hair: '#22130c', hair2: '#5a3522', long: true, dress: true, suit: '#c8506a', shoulder: 41, chest: 38, waist: 30, hips: 43, leg: 16 };
-  const him = { skin: '#c08a60', light: '#dcab82', dark: '#8a5a36', hair: '#1d130e', glasses: true, suit: '#f1eee8', pants: '#c3a57c', shoulder: 50, chest: 45, waist: 40, hips: 41, leg: 17 };
-  towel(PH / 2 - 62, '#f4ede2', '#5aa7a0'); // sa serviette à elle, côté mer
-  towel(PH / 2 + 62, '#3e7fb3', '#eef3f6'); // la sienne
-  const P = [person(PH / 2 - 62, her, 1), person(PH / 2 + 62, him, -1)];
-  for (const p of P) p(gs, true);
-  // ombre portée (soleil en haut à gauche) : sur les serviettes, et sur le sable autour
-  const sh = document.createElement('canvas'); sh.width = PW; sh.height = PH; const gh = sh.getContext('2d');
-  gh.filter = 'blur(6px)'; gh.globalAlpha = .45; gh.drawImage(sil, 7, 9); gh.globalAlpha = .3; gh.drawImage(tw, 4, 6);
-  g.save(); g.globalCompositeOperation = 'source-atop'; g.filter = 'blur(6px)'; g.globalAlpha = .4; g.drawImage(sil, 7, 9); g.restore();
-  for (const p of P) p(g, false);
-  if (qs.has('raw')) window.RAW = cvs;
-  return { img: g.getImageData(0, 0, PW, PH).data, shadow: gh.getImageData(0, 0, PW, PH).data };
-}
-
-// Le couple est lu sur une grille deux fois plus fine que la plage : plus de détails.
-const SUB = 2;
-function buildCouple() {
-  const { img, shadow } = drawCouple();
-  const yMax = rows * ch / W, sMid = SX * .5 + SY * yMax * .5;
-  OCC = new Uint8Array(cols * rows); SHD = new Float32Array(cols * rows);
-  const sC = sMid + .64, yC = (sC - .5 * SX) / SY, uC = .5 * SY - yC * SX; // au milieu de l'écran, loin de l'eau
-  const u0 = uC - PU / 2, s0 = sC - PS / 2;
-  const groups = new Map(), C2 = cols * SUB, R2 = rows * SUB, SH = new Float32Array(cols * rows), N = new Uint8Array(cols * rows);
-  for (let r = 0; r < R2; r++) for (let c = 0; c < C2; c++) {
-    let R = 0, G = 0, Bl = 0, A = 0, S = 0, n = 0;
-    for (let dy = -.25; dy < .3; dy += .5) for (let dx = -.25; dx < .3; dx += .5) {
-      const x = (c + .5 + dx) / C2, y = (r + .5 + dy) * ch / SUB / W, u = x * SY - y * SX, s = x * SX + y * SY;
-      const px = ((u - u0) / PU * PW) | 0, py = ((s - s0) / PS * PH) | 0; n++;
-      if (px < 0 || px >= PW || py < 0 || py >= PH) continue;
-      const i = (py * PW + px) * 4, a = img[i + 3] / 255;
-      R += img[i] * a; G += img[i + 1] * a; Bl += img[i + 2] * a; A += a; S += shadow[i + 3] / 255;
-    }
-    const k = ((r / SUB) | 0) * cols + ((c / SUB) | 0);
-    SH[k] += S / n; N[k]++;
-    if (A / n < .5) continue;
-    R /= A; G /= A; Bl /= A;
-    const lum = (.3 * R + .59 * G + .11 * Bl) / 255;
-    const ci = Math.max(4, Math.min(CRAMP.length - 1, Math.round(3.5 + lum * 5)));
-    // éclairci : sur fond noir, les teintes sombres (cheveux) disparaîtraient
-    const q = v => Math.min(255, Math.round(255 * Math.pow(v / 255, .75) * 1.12 / 6) * 6), col = `rgb(${q(R)},${q(G)},${q(Bl)})`;
-    if (!groups.has(col)) groups.set(col, []);
-    groups.get(col).push(c, r, ci); OCC[k] = 1;
-  }
-  for (let k = 0; k < SHD.length; k++) SHD[k] = N[k] ? Math.min(.8, SH[k] / N[k] * 1.4) : 0;
-  COUPLE = [...groups];
-}
-function drawCoupleCells() {
-  const f = ctx.font; ctx.font = `700 ${ch / SUB * .95}px "JetBrains Mono",ui-monospace,monospace`;
-  for (const [col, a] of COUPLE) { ctx.fillStyle = col; for (let i = 0; i < a.length; i += 3) ctx.fillText(CRAMP[a[i + 2]], a[i] * cw / SUB, a[i + 1] * ch / SUB); }
-  ctx.font = f;
-}
-
-function setup() {
-  buildMask();
-  const dpr = Math.min(devicePixelRatio || 1, 2);
-  W = cv.width = Math.round(innerWidth * dpr); H = cv.height = Math.round(innerHeight * dpr);
-  cols = COLS; cw = W / cols; ch = cw / ASP; rows = Math.floor(H / ch);
-  ctx.font = `600 ${ch * .92}px "JetBrains Mono",ui-monospace,monospace`; ctx.textBaseline = 'top';
-  buildCouple();
-}
-function palette() {
-  const P = PALS.gold, out = { foam: [], sea: [], shal: [], sand: [], wet: [], txt: [] };
-  for (let i = 0; i < LV; i++) {
-    const k = i / (LV - 1);
-    out.foam.push(`rgb(${P.foamA.map((v, j) => Math.round(v + (P.foamB[j] - v) * k))})`);
-    for (const n of ['sea', 'shal', 'sand', 'wet', 'txt']) out[n].push(`rgb(${P[n].map(v => Math.min(255, Math.round(v * (.35 + .95 * k))))})`);
-  }
-  return out;
-}
-let PAL = palette();
-
-function surge(p) { return p < .38 ? .5 - .5 * Math.cos(Math.PI * p / .38) : 1 - sm(0, 1, (p - .38) / .62); }
-function draw(t) {
-  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
-  const p = (t % CYCLE) / CYCLE, sg = surge(p), rec = p < .38 ? 0 : (p - .38) / .62;
-  const rising = p < .38 ? Math.sin(Math.PI * p / .38) : 0;
-  const yMax = rows * ch / W, sMid = SX * .5 + SY * yMax * .5; // le rivage passe par le centre de l'écran
-  const B = {}; for (const n of ['sand', 'wet', 'txt', 'sea', 'shal', 'foam']) B[n] = Array.from({ length: LV }, () => []);
-  const tS0 = sMid - .15, tU0 = SY * .5 - SX * yMax * .5 - LU / 2, written = t >= CYCLE * .38;
-  const co = t / CYCLE * 1.7; // dérive continue, pas de saut entre deux cycles
-  for (let r = 0; r < rows; r++) {
-    const y = (r + .5) * ch / W;
-    for (let c = 0; c < cols; c++) {
-      if (OCC[r * cols + c]) continue; // le couple, dessiné à part
-      const x = (c + .5) / cols;
-      const s = x * SX + y * SY + (hash(c + 7, r + 3) - .5) * .012, u = x * SY - y * SX;
-      const shape = .11 * (fbm(u * 2.6 + co, 1.3) - .5) + .05 * (fbm(u * 7 + co, t * .12) - .5);
-      const edge = sMid - .2 + .5 * sg + shape, peak = sMid + .34 + shape;
-      const d = edge - s; let I = 0, kind;
-      if (d > 0) {
-        // la mer : écume, crêtes, sillage, reflets
-        let w = .05 + .09 * fbm(u * 5 + co, t * .15); w *= 1 + rising * 1.1;
-        const lace = fbm(u * 11 + t * .08, s * 11 - t * .45), blob = fbm(u * 6 - t * .05, s * 6 + t * .2);
-        const holes = sm(.3, .58, lace) * (.55 + .45 * sm(.2, .5, blob));
-        let foam = d < w ? Math.pow(1 - d / w, .5) * (.15 + 1.05 * holes) : 0;
-        if (d < w * .12) foam = Math.max(foam, .8 + .2 * hash(c, r + 9));
-        const ph = d * 20 + t * 2.4 + 3 * fbm(u * 2 + co, t * .1);
-        const cr = Math.max(0, (Math.sin(ph) - .8) / .2) * sm(.42, .66, fbm(u * 7 + t * .2, d * 7 + t * .4)) * Math.max(0, 1 - d * 1.4);
-        const wake = d < w * 4 ? sm(.5, .72, fbm(u * 14 - t * .1, s * 14 + t * .3)) * (1 - d / (w * 4)) * .75 : 0;
-        const caus = fbm(x * 9 + t * .07, y * 9 - t * .11), caus2 = fbm(x * 17 - t * .09, y * 17 + t * .05);
-        const depth = sm(0, .32, d);
-        const shim = (Math.abs(caus - caus2) < .06 ? .25 : 0) * (1 - depth);
-        const base = (.1 + .32 * caus * caus * 1.6) * (1 - .55 * depth) + shim;
-        const fo = Math.max(foam, cr * .8, wake);
-        if (fo > base * .9) { I = Math.min(1, fo * 1.15); kind = 'foam'; } else { I = base; kind = depth < .55 ? 'shal' : 'sea'; }
-      } else {
-        const wash = s < peak, sd = -d;
-        let res = 0;
-        if (wash && rec > 0) res = sm(.5, .68, fbm(u * 14 + co, s * 14)) * (1 - sm(0, 1, rec)) * sm(0, .03, sd) * (1 - sm(.5, 1, (s - edge) / (peak - edge + 1e-4)));
-        let tm = 0;
-        if (written && wash) {
-          const s0 = x * SX + y * SY, mx = ((u - tU0) / LU * MW) | 0, my = ((s0 - tS0) / LS * MH) | 0;
-          if (mx >= 0 && mx < MW && my >= 0 && my < MH) tm = MASK[my * MW + mx] / 255;
-        }
-        if (tm > .35 && res < .5) { I = .62 + .38 * tm * (.75 + .25 * hash(c, r + 5)); kind = 'txt'; }
-        else if (res > .12) { I = res; kind = 'foam'; }
-        else {
-          const g = hash(c, r);
-          const wetness = (wash && written) ? 1 - sm(0, .12, sd) * .6 : 0;
-          if (wetness > .25) {
-            // sable mouillé : plus sombre, quelques reflets du ciel
-            if (g < .35) continue;
-            const gl = (fbm(u * 20, s * 40) > .76 && g > .86) ? .35 : 0;
-            I = .4 + .35 * fbm(x * 24, y * 24) + gl; kind = gl ? 'shal' : 'wet';
-          } else {
-            // sable sec : rides du vent, grain, dunes, grains qui scintillent
-            const rip = .5 + .5 * Math.sin((s * 90 + fbm(u * 4, s * 4) * 9));
-            const dune = fbm(x * 2.2 + 11, y * 2.2 + 4), grain = fbm(x * 30, y * 30);
-            if (g < .18 + .22 * (1 - rip)) continue;
-            I = (.42 + .4 * rip * grain + .3 * dune) * (1 - SHD[r * cols + c]);
-            const tw = hash(c, r + ((t * 3) | 0) * 131);
-            if ((g > .992 || tw > .997) && !SHD[r * cols + c]) I = 1;
-            kind = 'sand';
-          }
-        }
-      }
-      const sandy = kind === 'sand' || kind === 'wet', NN = sandy ? NS : NR;
-      let k = Math.round(Math.min(1, I) * NN + (hash(c * 3 + ((t * 8) | 0), r) - .5) * .6);
-      if (k < 1) continue; if (k > NN) k = NN;
-      B[kind][Math.min(LV - 1, Math.round(Math.min(1, I) * (LV - 1)))].push(c, r, k);
-    }
-  }
-  for (const kind in B) for (let lv = 0; lv < LV; lv++) {
-    const a = B[kind][lv]; if (!a.length) continue;
-    ctx.fillStyle = PAL[kind][lv];
-    const ramp = kind === 'sand' || kind === 'wet' ? SRAMP : RAMP;
-    for (let i = 0; i < a.length; i += 3) ctx.fillText(ramp[a[i + 2]], a[i] * cw, a[i + 1] * ch);
-  }
-  drawCoupleCells();
-  if (window.RAW) ctx.drawImage(RAW, 0, 0, W, W * PH / PW);
-}
+const $ = id => document.getElementById(id), S = $('s'), cv = $('c'), ov = $('o'), o = ov.getContext('2d');
+const qs = new URLSearchParams(location.search), IMG = 1152 / 2048;
 const still = qs.has('still') || matchMedia('(prefers-reduced-motion: reduce)').matches;
-function loop(now) {
-  requestAnimationFrame(loop);
-  const dt = Math.min(.1, (now - lastNow) / 1000); lastNow = now;
-  tSim += still ? 0 : dt;
-  if (now - lastDraw < 33) return; lastDraw = now;
-  draw(still && !qs.has('t') ? CYCLE * .7 : tSim);
+const ss = (a, b, x) => { x = Math.max(0, Math.min(1, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
+// tout est en coordonnées de l'image (0..1) ; le couple occupe ce rectangle :
+const CP = { x: .162, y: .628, w: .705, h: .363 };
+// bande de sable où l'on écrit (en perspective : plus étroite vers la mer)
+const T0 = .5, T1 = .652, TW = .95, NEAR = .74, MW = 1024, MH = 512;
+
+// ——— les messages, creusés dans le sable ———
+const layer = () => { const c = document.createElement('canvas'); c.width = MW; c.height = MH; const g = c.getContext('2d', { willReadFrequently: true }); g.lineCap = g.lineJoin = 'round'; return { c, g, dirty: true }; };
+let A = layer(), B = layer(); // A : le sable actuel ; B : ce que la prochaine vague laissera
+function heartPath(g, x, y, r) { g.beginPath(); g.moveTo(x, y + r * .95); g.bezierCurveTo(x - r * 1.75, y - r * .1, x - r * .95, y - r * 1.25, x, y - r * .42); g.bezierCurveTo(x + r * .95, y - r * 1.25, x + r * 1.75, y - r * .1, x, y + r * .95); g.closePath(); }
+function write(L, msg) {
+  const g = L.g; g.fillStyle = '#000'; g.fillRect(0, 0, MW, MH); L.dirty = true; if (!msg) return;
+  g.strokeStyle = g.fillStyle = '#fff'; g.filter = 'blur(5px)';
+  if (msg === '♥') { g.lineWidth = 30; heartPath(g, MW / 2, MH * .5, 190); g.stroke(); }
+  else {
+    g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.lineWidth = 7;
+    const low = /[gjpqy]/.test(msg[1]); // une lettre qui descend : tout remonte, pour ne pas passer derrière nos têtes
+    msg.forEach((l, i) => {
+      let f = low ? 250 : 290; g.font = `700 ${f}px Caveat, cursive`; f = Math.min(f, f * MW * .8 / g.measureText(l).width); g.font = `700 ${f}px Caveat, cursive`;
+      const y = MH * (i ? (low ? .74 : .87) : (low ? .35 : .42)); g.fillText(l, MW / 2, y); g.strokeText(l, MW / 2, y);
+    });
+  }
+  g.filter = 'none';
 }
-addEventListener('resize', () => { clearTimeout(window._r); window._r = setTimeout(setup, 150); });
-setup(); requestAnimationFrame(loop);
-document.fonts && document.fonts.ready.then(setup);
+
+// ——— WebGL ———
+const gl = cv.getContext('webgl', { alpha: false, antialias: false, preserveDrawingBuffer: true });
+const FS = `
+precision highp float;
+uniform vec2 R; uniform vec4 V; // V : partie visible de l'image (x, y, largeur, hauteur)
+uniform float t, amp, up, wet, n; uniform vec2 tilt;
+uniform sampler2D P, C, A, B;
+const float HZ = .2775;
+float h(vec2 p){ p = fract(p * vec2(.1031, .1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
+float v(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(h(i), h(i+vec2(1,0)), f.x), mix(h(i+vec2(0,1)), h(i+vec2(1,1)), f.x), f.y); }
+float fb(vec2 p){ return (v(p)*.5 + v(p*2.03+17.)*.25 + v(p*4.1+31.)*.125) / .875; }
+float shore(float x){ return mix(.416, .474, smoothstep(0.,1.,x)*.6 + x*.4); }
+// l'image glisse doucement en boucle, sans saut (deux phases fondues)
+vec3 flow(vec2 u, vec2 d, float s){
+  float a = fract(t*s), b = fract(t*s+.5);
+  return mix(texture2D(P, u - d*(a-.5)).rgb, texture2D(P, u - d*(b-.5)).rgb, abs(a*2.-1.));
+}
+vec2 sand(vec2 u){ float k = (u.y-${T0.toFixed(4)})/${(T1 - T0).toFixed(4)}; return vec2((u.x-.5)/(${TW.toFixed(3)}*mix(${NEAR.toFixed(3)},1.,k))+.5, k); }
+float mk(sampler2D s, vec2 q){ return (q.x<0.||q.x>1.||q.y<0.||q.y>1.) ? 0. : texture2D(s, q).r; }
+void main(){
+  vec2 q = gl_FragCoord.xy / R; q.y = 1. - q.y;
+  vec2 u = V.xy + q*V.zw, uv = u + tilt*.004;
+  float per = max(0., uv.y-HZ), sh = shore(uv.x);
+  vec3 c;
+  vec2 gp = vec2((uv.x-.5)/(per+.07), 1./(per+.07)); // coordonnées au sol
+  float sunx = abs(uv.x-.664);
+  if (uv.y < HZ) {
+    float far = smoothstep(.03,.1, length((uv-vec2(.664,.231))*vec2(.5625,1.))) * smoothstep(HZ, HZ-.05, uv.y);
+    c = flow(uv, vec2(.022,-.002)*far, .022);
+    float sd = length((uv-vec2(.664,.231))*vec2(.5625,1.));
+    c += vec3(1.,.72,.32)*(.13+.035*sin(t*.7))*exp(-sd*11.);
+  } else {
+    float sea = smoothstep(sh+.012, sh-.012, uv.y);
+    vec2 w = vec2(sin(uv.y*260.+t*1.3+v(uv*14.)*5.), sin(uv.x*34.+t*1.1+uv.y*120.)) * vec2(.012,.012) * per * sea;
+    c = flow(uv+w, vec2(.004, .16*per)*sea, .11);
+    // éclats du soleil sur l'eau
+    vec2 g = vec2(uv.x*110., pow(per,.55)*170.); vec2 id = floor(g); float r = h(id);
+    float tw = pow(max(0., sin(t*(1.2+r*2.2)+r*40.)), 14.) * step(.72, h(id+7.));
+    vec2 f = fract(g)-.5; float st = max(0., 1.-length(f*vec2(1.,2.2))*2.2);
+    c += vec3(1.,.86,.55)*tw*st*exp(-sunx*sunx*70.)*sea*1.3;
+
+    // ——— la vague qui monte sur le sable ———
+    float nz = (fb(vec2(uv.x*3.2+n*7.3, n*1.7+t*.05))-.5)*.05 + (v(vec2(uv.x*15.+n*3., t*.35))-.5)*.009;
+    float pk = .672 + nz*.55, E = mix(sh-.004, pk, amp) + nz*amp*(1.-amp)*1.6;
+    float d = E - uv.y, on = smoothstep(sh-.012, sh+.012, uv.y);
+    float grain = v(uv*vec2(520.,900.));
+    // sable mouillé laissé derrière elle
+    float wt = on * wet * smoothstep(pk+.002, pk-.012, uv.y) * mix(1., .55, smoothstep(sh, pk, uv.y));
+    vec3 wc = c*vec3(.70,.63,.58) + vec3(.30,.21,.12)*exp(-sunx*sunx*26.)*(.55+.45*v(gp*vec2(9.,5.)))*smoothstep(pk,sh,uv.y);
+    c = mix(c, wc, wt);
+    // les mots creusés
+    vec2 s = sand(uv + (vec2(v(uv*260.), v(uv*260.+9.))-.5)*.0012);
+    float seen = step(uv.y, E)*up; // pendant la montée, l'eau a déjà effacé ce qu'elle recouvre
+    vec2 e = vec2(.002, .013);
+    float m = mix(mk(A,s), mk(B,s), seen), m1 = mix(mk(A,s-e), mk(B,s-e), seen), m2 = mix(mk(A,s+e), mk(B,s+e), seen);
+    float rim = clamp(m1-m2, -1., 1.);
+    float cover = smoothstep(-.002,.02,d)*on;
+    float vis = 1. - cover*.93;
+    vec3 tx = c*mix(vec3(1.), vec3(.56,.46,.40), smoothstep(.1,.9,m)*(.86+.14*grain));
+    tx *= 1. - .34*clamp(m2-m1,0.,1.);
+    tx += vec3(1.,.80,.50)*clamp(rim,0.,1.)*.24*(.6+.7*grain);
+    c = mix(c, tx, vis);
+    if (d > -.012 && on > 0.) {
+      // ombre fine devant l'eau
+      c *= 1. - .22*on*smoothstep(-.010,0.,d)*step(d,0.)*smoothstep(.02,.15,amp);
+      float D = max(d,0.);
+      float sheet = smoothstep(0.,.006,d)*on*smoothstep(.0,.06,amp);
+      float depth = smoothstep(0.,.17,d);
+      vec2 rp = vec2(v(gp*vec2(5.,3.)+t*.4), v(gp*vec2(5.,3.)-t*.3+5.))-.5;
+      vec3 sky = texture2D(P, vec2(clamp(uv.x*.62+rp.x*.03,0.,1.), clamp(.20-(uv.y-sh)*.6+rp.y*.03,.0,.27))).rgb;
+      vec3 water = mix(vec3(.50,.70,.64), vec3(.27,.53,.52), depth);
+      water = mix(water, sky, .38+.12*rp.x);
+      float ri = fb(vec2(gp.x*2.6 + t*.05, gp.y*17. + t*.55) + rp*vec2(.5,1.6));   // rides couchées, comme la mer peinte
+      float rj = fb(vec2(gp.x*6. - t*.08, gp.y*34. + t*.9) + rp*vec2(.6,2.));
+      float col = exp(-sunx*sunx*70.);
+      water = mix(water, water*vec3(.80,.90,.93), smoothstep(.55,.40,ri)*.8);
+      water += vec3(1.,.74,.40)*smoothstep(.54,.68,ri)*(.09+.30*col) + vec3(1.,.86,.58)*smoothstep(.60,.72,rj)*(.06+.60*col);
+      water += vec3(.20,.11,.02)*col;
+      c = mix(c, water, sheet*mix(.52,.90,depth));
+      // l'écume : un ourlet épais, puis de la dentelle
+      vec2 fp = vec2(gp.x*4.6, gp.y*3.2 - t*.10*(up*2.-1.)) + rp*.35;
+      float cell = abs(fb(fp*2.1)-.5)*2.;
+      float lace = 1.-smoothstep(.05,.17,cell);
+      float wd = mix(.010,.026, v(vec2(uv.x*9.+n, t*.25)));
+      float hem = smoothstep(-.0015,.0015,d)*(1.-smoothstep(wd*.35, wd, d+ (fb(fp*5.)-.5)*.016));
+      float tr = lace*smoothstep(.0,.012,d)*(1.-smoothstep(.03,.15,d))*.72;
+      float fo = clamp(max(hem, tr),0.,1.)*on*smoothstep(.0,.08,amp);
+      vec3 fc = mix(vec3(.86,.80,.74), vec3(1.,.965,.89), .45+.55*fb(fp*7.));
+      c = mix(c, fc, fo*.95);
+    }
+    // liseré d'écume oublié tout en haut
+    float ln = smoothstep(.0022,.0,abs(uv.y-pk+.004+(v(uv*vec2(90.,260.))-.5)*.004))*smoothstep(.35,.75, v(vec2(uv.x*22.,n)))*(1.-up)*wet*wet*step(E,pk-.004);
+    c = mix(c, vec3(1.,.95,.86), ln*.5);
+  }
+  // ——— nous deux ———
+  vec2 k = (u - tilt*.007 - vec2(${CP.x},${CP.y}))/vec2(${CP.w},${CP.h});
+  if (k.x>0.&&k.x<1.&&k.y>0.&&k.y<1.) {
+    float gust = .55+.45*sin(t*.43)+.25*sin(t*1.1);
+    float hw = smoothstep(.47,.24,k.x)*smoothstep(.17,.23,k.y)*smoothstep(.44,.34,k.y);      // les mèches au vent
+    float hb = smoothstep(.27,.33,k.x)*smoothstep(.52,.46,k.x)*smoothstep(.30,.42,k.y)*smoothstep(.53,.47,k.y); // le bas des cheveux
+    float dr = smoothstep(.26,.05,k.x)*smoothstep(.62,.72,k.y)*smoothstep(.86,.80,k.y);     // le bord de la robe
+    float br = smoothstep(.80,.25,k.y)*(.5+.5*sin(t*1.25))*.0032;                           // la respiration
+    vec2 dk = vec2(0.);
+    dk += hw*gust*vec2(.004*sin(t*2.1+k.y*22.), .0085*sin(t*2.6+k.x*26.));
+    dk += hb*gust*vec2(.0042*sin(t*1.8+k.y*16.), 0.);
+    dk += dr*gust*vec2(0., .0036*sin(t*2.3+k.x*40.));
+    dk.y += br;
+    vec4 z = texture2D(C, k + dk);
+    c = c*(1.-z.a) + z.rgb;
+  }
+  c *= 1. - .16*smoothstep(.5,1.,length(q-.5)*1.25);
+  gl_FragColor = vec4(c, 1.);
+}`;
+let U = {}, ready = false;
+function initGL() {
+  const sh = (ty, src) => { const s = gl.createShader(ty); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(s)); return s; };
+  const p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, 'attribute vec2 a;void main(){gl_Position=vec4(a,0,1);}')); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(p); gl.useProgram(p);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.bindAttribLocation(p, 0, 'a');
+  gl.vertexAttribPointer(gl.getAttribLocation(p, 'a'), 2, gl.FLOAT, false, 0, 0);
+  for (const k of ['R', 'V', 't', 'amp', 'up', 'wet', 'n', 'tilt', 'P', 'C', 'A', 'B']) U[k] = gl.getUniformLocation(p, k);
+  ['P', 'C', 'A', 'B'].forEach((k, i) => gl.uniform1i(U[k], i));
+}
+const tex = [];
+function upload(i, src, alpha) {
+  gl.activeTexture(gl.TEXTURE0 + i);
+  if (!tex[i]) { tex[i] = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex[i]); for (const [a, b] of [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR]]) gl.texParameteri(gl.TEXTURE_2D, a, b); }
+  gl.bindTexture(gl.TEXTURE_2D, tex[i]); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, !!alpha);
+  const f = alpha ? gl.RGBA : i > 1 ? gl.LUMINANCE : gl.RGB; gl.texImage2D(gl.TEXTURE_2D, 0, f, f, gl.UNSIGNED_BYTE, src);
+}
+
+// ——— cadrage : l'image remplit l'écran, le bas (nous deux) reste toujours visible ———
+let W = 1, H = 1, dpr = 1, V = [0, 0, 1, 1];
+function view(w, h) { const r = w / h; return r <= IMG ? [(1 - r / IMG) / 2, 0, r / IMG, 1] : [0, (1 - IMG / r) * .8, 1, IMG / r]; }
+function resize() {
+  W = S.clientWidth; H = S.clientHeight; dpr = Math.min(devicePixelRatio || 1, 2);
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); ov.width = cv.width; ov.height = cv.height; V = view(W, H);
+}
+const toImg = (x, y) => [V[0] + x / W * V[2], V[1] + y / H * V[3]], toPx = (u, v) => [(u - V[0]) / V[2] * W, (v - V[1]) / V[3] * H];
+
+// ——— les vagues ———
+let t = 0, w = 0, wave = 0, idx = 0, swapped = false, drew = false, lastDraw = -99, tilt = [0, 0];
+const surge = p => p < .23 ? .5 - .5 * Math.cos(Math.PI * p / .23) : p < .27 ? 1 : 1 - ss(.27, .64, p);
+function nextMsg() { if (drew) { drew = false; return '♥'; } return MESSAGES[idx++ % MESSAGES.length]; }
+function step(dt) {
+  t += dt;
+  const p = w / CYCLE;
+  if (!(p > .97 && t - lastDraw < 3.5)) w += dt; // elle est en train d'écrire : la mer patiente
+  if (!swapped && w / CYCLE >= .25) { [A, B] = [B, A]; A.dirty = B.dirty = true; swapped = true; if (wave === 0) setTimeout(() => hint(INDICE), 5200); }
+  if (w >= CYCLE) { w -= CYCLE; wave++; swapped = false; write(B, nextMsg()); }
+}
+function render(cw, ch, vw) {
+  const p = w / CYCLE;
+  if (A.dirty) { upload(2, A.c); A.dirty = false; } if (B.dirty) { upload(3, B.c); B.dirty = false; }
+  gl.viewport(0, 0, cw, ch); gl.uniform2f(U.R, cw, ch); gl.uniform4f(U.V, ...vw);
+  gl.uniform1f(U.t, t); gl.uniform1f(U.amp, surge(p)); gl.uniform1f(U.up, swapped ? 0 : 1); gl.uniform1f(U.n, wave % 50);
+  gl.uniform1f(U.wet, swapped ? 1 - .45 * ss(.55, 1, p) : wave ? .55 * (1 - ss(.0, .16, p) * .0) : 0); gl.uniform2f(U.tilt, ...tilt);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+
+// ——— par-dessus : mouettes, cœurs, éclats ———
+const gulls = [], bits = [];
+function gull(x, y, s) { const r = Math.random() < .5; gulls.push({ x: x ?? (r ? -.1 : 1.1), y: y ?? .06 + Math.random() * .14, d: x != null ? (x > .5 ? -1 : 1) : r ? 1 : -1, s: s || .5 + Math.random() * .6, a: 0, f: Math.random() * 9 }); }
+function hearts(u, v, n) { for (let i = 0; i < n; i++) bits.push({ k: 'h', x: u + (Math.random() - .5) * .12, y: v + (Math.random() - .5) * .03, vx: (Math.random() - .5) * .02, vy: -.035 - Math.random() * .035, s: 5 + Math.random() * 9, l: -i * .09, m: 3 + Math.random() * 1.6, r: (Math.random() - .5) * .5 }); }
+function glints(u, v) { for (let i = 0; i < 16; i++) { const a = Math.random() * 6.3, d = Math.random() * .07; bits.push({ k: 'g', x: u + Math.cos(a) * d, y: v + Math.sin(a) * d * .22, vx: 0, vy: 0, s: 3 + Math.random() * 6, l: -Math.random() * .6, m: .9, r: 0 }); } }
+function grains(u, v) { for (let i = 0; i < 2; i++) bits.push({ k: 's', x: u, y: v, vx: (Math.random() - .5) * .05, vy: -.02 - Math.random() * .02, s: 1 + Math.random() * 1.3, l: 0, m: .45, r: 0 }); }
+function overlay(dt) {
+  o.setTransform(dpr, 0, 0, dpr, 0, 0); o.clearRect(0, 0, W, H);
+  for (let i = gulls.length; i--;) {
+    const g = gulls[i]; g.x += g.d * dt * .035 * (.6 + g.s * .6); g.y += Math.sin(t * .6 + g.f) * dt * .004; g.a = Math.min(1, g.a + dt * 1.5);
+    if (g.x < -.15 || g.x > 1.15) { gulls.splice(i, 1); continue; }
+    const [x, y] = toPx(g.x, g.y), glide = ss(-.2, .5, Math.sin(t * .5 + g.f)), fl = Math.sin(t * 7 + g.f) * glide * .5 + .12, z = 15 * g.s * W / 412;
+    o.save(); o.translate(x, y); o.scale(g.d, 1); o.globalAlpha = g.a * .82; o.fillStyle = '#5b3f35';
+    o.beginPath(); // deux ailes effilées et un petit corps
+    o.moveTo(-z * 1.5, -z * fl * .9 + z * .1); o.quadraticCurveTo(-z * .7, -z * (fl + .28), 0, -z * .02); o.quadraticCurveTo(z * .7, -z * (fl + .28), z * 1.5, -z * fl * .9 + z * .1);
+    o.quadraticCurveTo(z * .7, -z * (fl + .08), z * .12, z * .16); o.quadraticCurveTo(0, z * .24, -z * .12, z * .16); o.quadraticCurveTo(-z * .7, -z * (fl + .08), -z * 1.5, -z * fl * .9 + z * .1);
+    o.fill(); o.restore();
+  }
+  for (let i = bits.length; i--;) {
+    const b = bits[i]; b.l += dt; if (b.l < 0) continue; if (b.l > b.m) { bits.splice(i, 1); continue; }
+    if (b.k === 's') b.vy += dt * .12;
+    b.x += b.vx * dt + (b.k === 'h' ? Math.sin(b.l * 2 + b.s) * dt * .012 : 0); b.y += b.vy * dt;
+    const [x, y] = toPx(b.x, b.y), q = b.l / b.m, al = ss(0, .12, q) * (1 - ss(.6, 1, q)); o.globalAlpha = al;
+    if (b.k === 'h') { o.save(); o.translate(x, y); o.rotate(b.r + Math.sin(b.l * 2) * .15); o.fillStyle = b.s > 9 ? '#e8606a' : '#ff9d8a'; heartPath(o, 0, 0, b.s * (.7 + .3 * ss(0, .2, q))); o.fill(); o.globalAlpha = al * .5; o.fillStyle = '#fff'; o.beginPath(); o.ellipse(-b.s * .45, -b.s * .42, b.s * .2, b.s * .13, -.6, 0, 7); o.fill(); o.restore(); }
+    else if (b.k === 'g') { o.fillStyle = '#fff4cf'; const s = b.s * al; o.beginPath(); o.moveTo(x, y - s); o.quadraticCurveTo(x, y, x + s, y); o.quadraticCurveTo(x, y, x, y + s); o.quadraticCurveTo(x, y, x - s, y); o.quadraticCurveTo(x, y, x, y - s); o.fill(); }
+    else { o.fillStyle = '#d9a35c'; o.beginPath(); o.arc(x, y, b.s, 0, 7); o.fill(); }
+  }
+  o.globalAlpha = 1;
+}
+function hint(s) { const h = $('h'); if (drew || hint.done) return; hint.done = true; h.textContent = s; h.classList.add('on'); setTimeout(() => h.classList.remove('on'), 6000); }
+
+// ——— toucher ———
+let pen = null;
+const inCouple = (u, v) => { const x = (u - CP.x) / CP.w, y = (v - CP.y) / CP.h; return y > .02 && y < .86 && x > .04 && x < .93 && (y > .6 || (x > .22 && y > .16) || (x > .55 && x < .75)); };
+const toMask = (u, v) => { const k = (v - T0) / (T1 - T0); return [((u - .5) / (TW * (NEAR + (1 - NEAR) * k)) + .5) * MW, k * MH]; };
+function draw(x, y) {
+  const [u, v] = toImg(x, y); if (v < T0 - .01 || v > T1 + .02) { pen = null; return; }
+  const [mx, my] = toMask(u, v), g = A.g; g.strokeStyle = '#fff'; g.lineWidth = 27; g.beginPath();
+  if (pen) { g.moveTo(pen[0], pen[1]); g.quadraticCurveTo(pen[0], pen[1], mx, my); } else { g.moveTo(mx, my); g.lineTo(mx + .1, my); }
+  g.filter = 'blur(4px)'; g.stroke(); g.filter = 'none'; A.dirty = true; pen = [mx, my]; lastDraw = t; drew = true; $('h').classList.remove('on'); if (Math.random() < .5) grains(u, v);
+}
+let down = false;
+const at = e => { const r = S.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+S.addEventListener('pointerdown', e => {
+  sound(); const [x, y] = at(e), [u, v] = toImg(x, y);
+  if (inCouple(u, v)) { hearts(.5, .67, 14); navigator.vibrate && navigator.vibrate([18, 90, 26]); }
+  else if (v < .27) gull(u, v, .8 + Math.random() * .4);
+  else if (v < .455) glints(u, v);
+  else { down = true; pen = null; draw(x, y); try { S.setPointerCapture(e.pointerId); } catch {} }
+});
+S.addEventListener('pointermove', e => { if (down) for (const c of (e.getCoalescedEvents && e.getCoalescedEvents().length ? e.getCoalescedEvents() : [e])) draw(...at(c)); });
+for (const k of ['pointerup', 'pointercancel']) S.addEventListener(k, () => { down = false; pen = null; });
+addEventListener('deviceorientation', e => { if (e.gamma == null) return; const c = v => Math.max(-1, Math.min(1, v)); tilt[0] += (c(e.gamma / 25) - tilt[0]) * .08; tilt[1] += (c((e.beta - 45) / 35) * .5 - tilt[1]) * .08; });
+
+// ——— le bruit de la mer, fabriqué ici, qui suit les vagues (démarre au premier toucher) ———
+let ac = null, swash = null, tone = null;
+function sound() {
+  if (ac) { if (ac.state === 'suspended' && !document.hidden) ac.resume(); return; }
+  const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return; ac = new AC();
+  const n = ac.createBuffer(1, ac.sampleRate * 6, ac.sampleRate), d = n.getChannelData(0); let b = 0;
+  for (let i = 0; i < d.length; i++) { b = (b + .04 * (Math.random() * 2 - 1)) / 1.02; d[i] = b * 2.2 + (Math.random() * 2 - 1) * .12; }
+  for (let i = 0, f = ac.sampleRate / 2; i < f; i++) d[i] = d[i] * i / f + d[d.length - f + i | 0] * (1 - i / f); // boucle sans clic
+  const src = () => { const s = ac.createBufferSource(); s.buffer = n; s.loop = true; s.loopEnd = 5.5; s.start(0, Math.random() * 4); return s; };
+  const out = ac.createGain(); out.gain.value = 0; out.gain.linearRampToValueAtTime(.55, ac.currentTime + 3); out.connect(ac.destination);
+  const low = ac.createBiquadFilter(); low.type = 'lowpass'; low.frequency.value = 380; const lg = ac.createGain(); lg.gain.value = .5; src().connect(low).connect(lg).connect(out);
+  tone = ac.createBiquadFilter(); tone.type = 'lowpass'; tone.frequency.value = 700; swash = ac.createGain(); swash.gain.value = 0; src().connect(tone).connect(swash).connect(out);
+}
+document.addEventListener('visibilitychange', () => { if (ac) document.hidden ? ac.suspend() : ac.resume(); });
+
+// ——— boucle ———
+let last = 0, nextGull = 3;
+function loop(now) {
+  requestAnimationFrame(loop); const dt = Math.min(.05, (now - last) / 1000 || 0); last = now; if (!ready) return;
+  if (!still) step(dt);
+  if (t > nextGull && !still) { gull(); if (Math.random() < .5) gull(); nextGull = t + 9 + Math.random() * 9; }
+  if (swash) { const p = w / CYCLE, a = surge(p); swash.gain.setTargetAtTime(.08 + a * .75, ac.currentTime, .25); tone.frequency.setTargetAtTime(p < .25 ? 600 + a * 2200 : 900 + a * 3600, ac.currentTime, .3); }
+  render(cv.width, cv.height, V); overlay(dt);
+}
+// fond d'écran : nous deux, le message bien visible, sans mouettes
+window.wallpaper = (w2, h2) => {
+  const keep = [w, A, B, swapped, cv.width, cv.height, tilt]; tilt = [0, 0];
+  if (!(swapped && w / CYCLE > .6)) { w = CYCLE * .8; if (!swapped) { const m = layer(); write(m, MESSAGES[0]); A = m; swapped = true; } A.dirty = true; }
+  cv.width = w2; cv.height = h2; render(w2, h2, view(w2, h2));
+  const c = document.createElement('canvas'); c.width = w2; c.height = h2; c.getContext('2d').drawImage(cv, 0, 0);
+  [w, A, B, swapped] = keep; tilt = keep[6]; cv.width = keep[4]; cv.height = keep[5]; A.dirty = B.dirty = true; return c;
+};
+
+const load = s => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = s; });
+addEventListener('resize', resize); resize();
+(async () => {
+  const [p, c] = await Promise.all([load('plage.webp'), load('couple.webp'), document.fonts.load('700 100px Caveat').catch(() => 0)]);
+  if (!gl) { // téléphone sans WebGL : l'image fixe
+    cv.remove(); const g = ov.getContext('2d'); g.drawImage(p, V[0] * p.width, V[1] * p.height, V[2] * p.width, V[3] * p.height, 0, 0, ov.width, ov.height);
+    const k = ov.width / V[2], j = ov.height / V[3]; g.drawImage(c, (CP.x - V[0]) * k, (CP.y - V[1]) * j, CP.w * k, CP.h * j); S.classList.add('on'); return;
+  }
+  const start = () => { tex.length = 0; initGL(); upload(0, p); upload(1, c, true); A.dirty = B.dirty = true; };
+  start(); cv.addEventListener('webglcontextlost', e => { e.preventDefault(); ready = false; }); cv.addEventListener('webglcontextrestored', () => { start(); ready = true; });
+  write(A, null); write(B, nextMsg());
+  const jump = qs.has('t') ? +qs.get('t') : qs.has('skip') || still ? CYCLE * .7 : 0; for (let i = 0; i < jump * 20; i++) step(.05);
+  ready = true; S.classList.add('on');
+})().catch(e => console.error(e));
+requestAnimationFrame(loop);
 }
 </script>
 </body>
