@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<!-- Le bassin aux lanternes : un bassin de riad la nuit, vu d'en haut. L'eau est simulée, elle réagit au doigt.
+     Doigt posé = une lanterne naît ; doigt glissé = du courant ; à la septième, elles écrivent un mot sur l'eau.
+     Tests : ?t=secondes simulées, &lan=N lanternes posées, &mot (cérémonie), &skip -->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #050b14; touch-action: none; overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+  #aide { position: fixed; left: 0; right: 0; bottom: 15%; text-align: center; font: italic 17px/1.4 Georgia, 'Noto Serif', serif; color: #ffe9c9; text-shadow: 0 0 6px #021019, 0 0 14px #021019, 0 1px 2px #021019; opacity: 0; transition: opacity 1.2s; pointer-events: none; }
+  #aide.on { opacity: .95; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="aide"></div>
+<script>
+// ---------- à personnaliser ----------
+const MOTS = ['توحشتك'];      // un mot par cérémonie, à tour de rôle
+const COMBIEN = 7;            // lanternes avant la surprise
+const AIDE = ["pose ton doigt sur l'eau…", 'laisse-le posé un instant…'];
+
+// ---------- outils ----------
+const Q = new URLSearchParams(location.search), TAU = Math.PI * 2;
+const clamp = (x, a = 0, b = 1) => x < a ? a : x > b ? b : x, mix = (a, b, k) => a + (b - a) * k;
+const doux = (a, b, x) => { x = clamp((x - a) / (b - a)); return x * x * (3 - 2 * x); };
+let graine = 7; const rnd = () => (graine = (graine * 16807) % 2147483647) / 2147483647;
+const hasard = (a, b) => a + rnd() * (b - a);
+const toile = (w, h) => { const c = document.createElement('canvas'); c.width = Math.round(w); c.height = Math.round(h); return [c, c.getContext('2d')]; };
+const cv = document.getElementById('c'), aide = document.getElementById('aide');
+const gl = cv.getContext('webgl2', { alpha: false, antialias: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
+let W = 412, H = 915, S = 1, dpr = 2, qualite = 1, T = 0, B = { cx: 0, cy: 0, hx: 0, hy: 0, r: 0 };
+
+// le bassin : un rectangle aux coins creusés. Négatif = dans l'eau.
+function bassin(x, y) {
+  const ax = Math.abs(x - B.cx) - B.hx, ay = Math.abs(y - B.cy) - B.hy;
+  return Math.max(Math.hypot(Math.max(ax, 0), Math.max(ay, 0)) + Math.min(Math.max(ax, ay), 0), B.r - Math.hypot(ax, ay));
+}
+const pente = (x, y) => { const e = 2, a = bassin(x + e, y) - bassin(x - e, y), b = bassin(x, y + e) - bassin(x, y - e), n = Math.hypot(a, b) || 1; return [a / n, b / n]; };
+
+// ---------- zelliges : chaque carreau est peint deux fois, en couleur et en relief ----------
+const ZEL = { bleu: ['#1c4fa0', '#23609f', '#1a4390'], canard: ['#0f7c86', '#14909a', '#0d6b78'], vert: ['#1a7a55', '#15694a', '#238a63'], creme: ['#efe3c8', '#e6d7b8', '#f5ecd6'], ocre: ['#dc9a3a', '#cf8a2c', '#e6ab50'], nuit: ['#14264c', '#182e5a', '#101f40'], brique: ['#a84e34', '#b85a3c', '#98442e'] };
+function carreaux(k) {
+  const [c, g] = toile(W * k, H * k), [r, q] = toile(W * k, H * k);
+  g.scale(k, k); q.scale(k, k); g.fillStyle = '#b9ab90'; g.fillRect(0, 0, W, H); q.fillStyle = 'rgb(128,128,20)'; q.fillRect(0, 0, W, H);
+  const tuile = (pts, coul, joint = .55) => {
+    let mx = 0, my = 0; for (const p of pts) { mx += p[0]; my += p[1]; } mx /= pts.length; my /= pts.length;
+    const chemin = x => { x.beginPath(); pts.forEach(([a, b], i) => { const d = Math.hypot(a - mx, b - my) || 1, f = 1 - joint * S / d; i ? x.lineTo(mx + (a - mx) * f, my + (b - my) * f) : x.moveTo(mx + (a - mx) * f, my + (b - my) * f); }); x.closePath(); };
+    const t = ZEL[coul]; chemin(g); g.fillStyle = t[rnd() * t.length | 0]; g.fill();
+    g.fillStyle = rnd() < .5 ? `rgba(255,255,255,${rnd() * .10})` : `rgba(0,10,30,${rnd() * .20})`; g.fill();
+    g.strokeStyle = 'rgba(0,8,24,.28)'; g.lineWidth = .7 * S; g.stroke();
+    chemin(q); q.fillStyle = `rgb(${128 + hasard(-34, 34) | 0},${128 + hasard(-34, 34) | 0},${hasard(150, 255) | 0})`; q.fill();
+  };
+  // étoiles à huit branches et croix
+  const semis = (P, x0, y0, tons, garde) => {
+    const R = P / 2, ri = R * .7654, pol = (cx, cy, r, a) => [cx + Math.cos(a) * r, cy + Math.sin(a) * r];
+    const etoile = (cx, cy, r) => Array.from({ length: 16 }, (_, i) => pol(cx, cy, i % 2 ? r * .7654 : r, i * TAU / 16));
+    const i0 = Math.ceil(x0 / P) + 1, j0 = Math.ceil(y0 / P) + 1;
+    for (let j = -j0; j < (H - y0) / P + 1; j++) for (let i = -i0; i < (W - x0) / P + 1; i++) {
+      const cx = x0 + i * P, cy = y0 + j * P; if (!garde(cx, cy, P)) continue;
+      const pair = (i + j) & 1, ex = etoile(cx, cy, R), mi = etoile(cx, cy, R * .60);
+      for (let n = 0; n < 8; n++) { const a = n * 2; tuile([ex[a], ex[a + 1], mi[a + 1], mi[a], mi[(a + 15) % 16], ex[(a + 15) % 16]], tons[pair]); }
+      tuile(mi, 'creme'); tuile(etoile(cx, cy, R * .36), tons[2 + pair]);
+      // la croix en bas à droite de l'étoile
+      const X = [], c4 = [[0, 0, 0], [1, 0, 4], [1, 1, 8], [0, 1, 12]];
+      for (const [a, b, d] of c4) { const e = etoile(cx + a * P, cy + b * P, R); for (const n of [4, 3, 2, 1]) X.push(e[(n + d) % 16]); }
+      tuile(X, tons[4]); const u = cx + R, v = cy + R, l = P * .115; tuile([[u, v - l], [u + l, v], [u, v + l], [u - l, v]], tons[5], .8);
+    }
+  };
+  semis(27 * S, B.cx, B.cy - B.hy - 8 * S, ['brique', 'vert', 'ocre', 'ocre', 'creme', 'nuit'], (x, y, P) => bassin(x, y) > -P);
+  g.save(); q.save();
+  for (const x of [g, q]) { x.beginPath(); x.rect(B.cx - B.hx, B.cy - B.hy, B.hx * 2, B.hy * 2); x.clip(); }
+  const P = 45 * S; semis(P, B.cx, B.cy, ['canard', 'bleu', 'ocre', 'vert', 'nuit', 'ocre'], (x, y) => bassin(x, y) < P);
+  // la grande rosace du milieu : seize branches, des losanges qui s'emboîtent
+  const n = 16, G = Math.min(150 * S, B.hx - 14 * S), p = (r, k) => [B.cx + Math.cos(k * TAU / n) * r * G, B.cy + Math.sin(k * TAU / n) * r * G];
+  for (const [x, f] of [[g, '#b9ab90'], [q, 'rgb(128,128,20)']]) { x.fillStyle = f; x.beginPath(); x.arc(B.cx, B.cy, G * 1.015, 0, TAU); x.fill(); }
+  const ray = [.075, .13, .20, .29, .40, .53, .67, .80, .90], tons = ['ocre', 'creme', 'bleu', 'creme', 'canard', 'ocre', 'nuit'];
+  tuile(Array.from({ length: 32 }, (_, i) => p(i % 2 ? ray[0] : ray[1], i / 2)), 'ocre');
+  for (let a = 0; a < 7; a++) for (let k = 0; k < n; k++) {
+    const m = k + (a % 2 ? 0 : .5), ton = a === 4 && k % 2 ? 'vert' : a === 2 && k % 2 ? 'canard' : tons[a];
+    const A = p(ray[a], m), D = p(ray[a + 1], m + .5), C = p(ray[a + 2], m), E = p(ray[a + 1], m - .5);
+    if (a > 3) { const f = .52, M = p(ray[a + 1], m), z = v => [M[0] + (v[0] - M[0]) * f, M[1] + (v[1] - M[1]) * f]; const o = [A, D, C, E]; for (let e = 0; e < 4; e++) tuile([o[e], o[(e + 1) % 4], z(o[(e + 1) % 4]), z(o[e])], ton); tuile(o.map(z), a === 5 ? 'brique' : 'creme'); }
+    else tuile([A, D, C, E], ton);
+  }
+  for (let k = 0; k < n; k++) tuile([p(.80, k), p(.90, k + .5), p(.905, k), p(.90, k - .5)], 'vert'), tuile([p(.90, k + .5), p(.905, k), p(.905, k + 1)], 'creme');
+  for (let k = 0; k < 64; k++) { const a = k / 4; tuile([p(.915, a), p(.915, a + .25), p(1, a + .125)], 'creme', .4); tuile([p(1, a + .125), p(1, a + .375), p(.915, a + .25)], 'bleu', .4); }
+  g.restore(); q.restore();
+  return [c, q.canvas];
+}
+
+// ---------- images peintes : lanterne, pétales, lueurs, lanternes de cuivre ----------
+const A = { lan: [0, 0, 256], cui: [256, 0, 256], proj: [512, 0, 512], pet: [[0, 256, 128], [128, 256, 128], [256, 256, 128]], halo: [384, 256, 128], ombP: [0, 384, 128], ombL: [128, 384, 128], flam: [256, 384, 128], grain: [384, 384, 128] };
+function planche() {
+  const [c, g] = toile(1024, 512), ici = ([x, y, t], f) => { g.save(); g.beginPath(); g.rect(x, y, t, t); g.clip(); g.translate(x + t / 2, y + t / 2); f(t / 2); g.restore(); };
+  const rad = (r0, r1, l) => { const d = g.createRadialGradient(0, 0, r0, 0, 0, r1); for (const [a, b] of l) d.addColorStop(a, b); return d; };
+  ici(A.lan, () => { // lotus de papier, trois rangs de huit pétales, vu d'en haut
+    g.fillStyle = rad(60, 126, [[0, 'rgba(10,40,34,.9)'], [.7, 'rgba(16,66,50,.75)'], [1, 'rgba(16,66,50,0)']]);
+    const petale = (L, l) => { g.beginPath(); g.moveTo(L * .1, 0); g.bezierCurveTo(L * .3, -l, L * .74, -l * .95, L, 0); g.bezierCurveTo(L * .74, l * .95, L * .3, l, L * .1, 0); g.closePath(); };
+    [[122, 45, 0, ['#ffdf9a', '#ff9f5e', '#ee6a6c', '#c94c74']], [94, 38, .5, ['#fff0bd', '#ffbe6e', '#fb8a66', '#e06678']], [64, 29, 0, ['#fffbe2', '#ffe19a', '#ffb765', '#f58d62']]].forEach(([L, l, d, t]) => {
+      for (let i = 0; i < 8; i++) { g.save(); g.rotate((i + d) * TAU / 8);
+        g.shadowColor = 'rgba(80,14,20,.65)'; g.shadowBlur = 9; petale(L, l); g.fillStyle = rad(6, L, [[0, t[0]], [.4, t[1]], [.78, t[2]], [1, t[3]]]); g.fill(); g.shadowBlur = 0;
+        g.save(); petale(L, l); g.clip(); g.fillStyle = 'rgba(120,20,30,.16)'; g.fillRect(0, 0, L, l); g.strokeStyle = 'rgba(255,244,214,.34)'; g.lineWidth = 1; for (let v = -3; v <= 3; v++) { g.beginPath(); g.moveTo(L * .15, 0); g.quadraticCurveTo(L * .5, v * l * .3, L * .97, v * 1.4); g.stroke(); } g.restore();
+        petale(L, l); g.strokeStyle = 'rgba(255,232,190,.75)'; g.lineWidth = 1.5; g.stroke(); g.restore(); } });
+    g.fillStyle = '#a8671f'; g.beginPath(); g.arc(0, 0, 21, 0, TAU); g.fill(); g.strokeStyle = '#ffd98a'; g.lineWidth = 2; g.stroke();
+    g.fillStyle = rad(0, 17, [[0, '#ffffff'], [.5, '#fff3c4'], [1, '#ffc76a']]); g.beginPath(); g.arc(0, 0, 16, 0, TAU); g.fill();
+  });
+  const etoile = (r, k = .7654, n = 16, a = 0) => { g.beginPath(); for (let i = 0; i < n; i++) { const q = i % 2 ? r * k : r; g.lineTo(Math.cos(a + i * TAU / n) * q, Math.sin(a + i * TAU / n) * q); } g.closePath(); };
+  ici(A.cui, () => { // lanterne de cuivre ajourée
+    g.shadowColor = 'rgba(0,0,0,.7)'; g.shadowBlur = 16; etoile(108); g.fillStyle = '#6b4015'; g.fill(); g.shadowBlur = 0;
+    const m = g.createLinearGradient(-90, -90, 90, 90); [[0, '#ffe2a0'], [.3, '#c98a34'], [.55, '#8a5519'], [.8, '#d79a45'], [1, '#6d4214']].forEach(x => m.addColorStop(...x));
+    etoile(102); g.fillStyle = m; g.fill(); g.strokeStyle = '#ffdc94'; g.lineWidth = 2; g.stroke();
+    for (let i = 0; i < 8; i++) { g.save(); g.rotate(i * TAU / 8); g.translate(74, 0); g.fillStyle = '#fff2c0'; g.shadowColor = '#ffb040'; g.shadowBlur = 12; etoile(12, .5, 8); g.fill(); g.restore(); g.save(); g.rotate((i + .5) * TAU / 8); g.fillStyle = '#ffd27a'; g.shadowColor = '#ff9a30'; g.shadowBlur = 8; g.beginPath(); g.ellipse(58, 0, 11, 4, 0, 0, TAU); g.fill(); g.beginPath(); g.arc(77, 0, 3, 0, TAU); g.fill(); g.restore(); }
+    etoile(42, .8); g.fillStyle = m; g.fill(); g.strokeStyle = 'rgba(60,30,6,.8)'; g.stroke(); g.fillStyle = rad(0, 24, [[0, '#fff4cc'], [.35, '#e8b35c'], [1, '#8a5519']]); g.beginPath(); g.arc(0, 0, 22, 0, TAU); g.fill(); g.strokeStyle = '#5a340c'; g.beginPath(); g.arc(0, 0, 11, 0, TAU); g.stroke();
+  });
+  ici(A.proj, () => { // les étoiles de lumière qu'elle jette autour d'elle
+    g.fillStyle = rad(20, 250, [[0, 'rgba(255,170,80,.55)'], [.35, 'rgba(255,140,60,.20)'], [1, 'rgba(255,120,40,0)']]); g.fillRect(-256, -256, 512, 512);
+    g.filter = 'blur(2.5px)'; for (let k = 0; k < 5; k++) for (let i = 0; i < 16; i++) { const R = 78 + k * 36, a = (i + (k % 2) * .5) * TAU / 16; g.save(); g.rotate(a); g.translate(R, 0); g.globalAlpha = .62 * (1 - k / 5.4); g.fillStyle = '#ffc070'; if ((i + k) % 2) { etoile(9 + k * 2.6, .5, 8); g.fill(); } else { g.beginPath(); g.ellipse(0, 0, 11 + k * 3, 3 + k * .8, 0, 0, TAU); g.fill(); } g.restore(); } g.filter = 'none';
+  });
+  [['#ffe3e6', '#f7a3b4', '#d95a7c'], ['#ffc9d0', '#ea5a78', '#a81f48'], ['#fff6ea', '#ffd9cf', '#ee9ea4']].forEach((t, i) => { // pétales de rose
+    const f = k => { g.beginPath(); g.moveTo(-42, 4); g.bezierCurveTo(-34, -34, 4, -50, 34, -34); g.bezierCurveTo(46, -26, 40, -10, 44, 2); g.bezierCurveTo(48, 22, 26, 44, -4, 38); g.bezierCurveTo(-26, 33, -40, 22, -42, 4); g.closePath(); };
+    ici(A.pet[i], () => { g.scale(1.1, 1.05); f(); const d = g.createRadialGradient(-34, 4, 4, -10, 0, 66); d.addColorStop(0, t[0]); d.addColorStop(.5, t[1]); d.addColorStop(1, t[2]); g.fillStyle = d; g.fill(); g.save(); f(); g.clip(); g.strokeStyle = 'rgba(255,255,255,.16)'; g.lineWidth = 1.2; for (let v = -5; v <= 5; v++) { g.beginPath(); g.moveTo(-42, 4); g.quadraticCurveTo(0, v * 7, 46, v * 9); g.stroke(); } g.filter = 'blur(5px)'; g.fillStyle = 'rgba(255,255,255,.38)'; g.beginPath(); g.ellipse(8, -16, 22, 7, -.2, 0, TAU); g.fill(); g.strokeStyle = 'rgba(90,0,30,.55)'; g.lineWidth = 6; f(); g.stroke(); g.restore(); });
+    if (!i) ici(A.ombP, () => { g.filter = 'blur(7px)'; g.fillStyle = '#000'; f(); g.fill(); g.filter = 'none'; });
+  });
+  ici(A.halo, r => { g.fillStyle = rad(0, r, [[0, 'rgba(255,255,255,1)'], [.12, 'rgba(255,255,255,.62)'], [.35, 'rgba(255,255,255,.2)'], [.7, 'rgba(255,255,255,.04)'], [1, 'rgba(255,255,255,0)']]); g.fillRect(-r, -r, 2 * r, 2 * r); });
+  ici(A.ombL, r => { g.fillStyle = rad(0, r, [[0, 'rgba(0,0,0,.95)'], [.55, 'rgba(0,0,0,.8)'], [1, 'rgba(0,0,0,0)']]); g.fillRect(-r, -r, 2 * r, 2 * r); });
+  ici(A.flam, r => { g.scale(.8, 1); g.fillStyle = rad(0, r, [[0, '#ffffff'], [.2, 'rgba(255,244,196,.95)'], [.45, 'rgba(255,186,84,.55)'], [1, 'rgba(255,120,30,0)']]); g.fillRect(-r * 1.3, -r, 2.6 * r, 2 * r); });
+  ici(A.grain, r => { g.fillStyle = rad(0, r, [[0, '#ffffff'], [.16, '#fff6d8'], [.30, 'rgba(255,205,120,.75)'], [.55, 'rgba(255,150,60,.2)'], [1, 'rgba(255,120,30,0)']]); g.fillRect(-r, -r, 2 * r, 2 * r); });
+  return c;
+}
+
+// ---------- les koï, vues du dessus, tête à gauche ----------
+const ROBES = [
+  { b: '#fff3e4', o: '#c9b9a8', t: [['#e8481f', .14, -6, .075, 24], ['#ee5a26', .33, 12, .10, 30], ['#e34a20', .55, -6, .09, 24], ['#e8582a', .70, 2, .04, 12]] },
+  { b: '#ffb13c', o: '#a85a10', t: [['#ffd27a', .2, 0, .12, 14], ['#f08a1c', .45, 10, .14, 16]] },
+  { b: '#fdf3e6', o: '#b7aeb0', t: [['#e2401c', .20, 8, .09, 28], ['#e2401c', .50, -8, .12, 24], ['#191a24', .34, -20, .05, 12], ['#191a24', .43, 18, .04, 11], ['#191a24', .62, 4, .035, 9], ['#191a24', .12, -12, .025, 8]] },
+  { b: '#f7f3ee', o: '#aab0bf', t: [['#e63c20', .085, 0, .045, 17]] }];
+function koi() {
+  const [c, g] = toile(512, 1024);
+  ROBES.forEach((R, i) => {
+    g.save(); g.beginPath(); g.rect(0, i * 256, 512, 256); g.clip(); g.translate(0, i * 256 + 128); const X = u => u * 512;
+    const P = [[.015, 5], [.035, 15], [.07, 25], [.12, 32], [.19, 38], [.28, 41], [.39, 38], [.50, 31], [.61, 22], [.70, 14], [.77, 10.5]];
+    const corps = () => { g.beginPath(); g.moveTo(X(.012), 0); const L = [...P, ...P.slice().reverse().map(([a, b]) => [a, -b])]; for (let k = 0; k < L.length - 1; k++) { const [a, b] = L[k], [d, e] = L[k + 1]; g.quadraticCurveTo(X(a), b, X((a + d) / 2), (b + e) / 2); } g.closePath(); };
+    const voile = (pts, ray, ox, oy, a) => { g.beginPath(); g.moveTo(...pts[0]); for (let k = 1; k < pts.length; k += 3) g.bezierCurveTo(...pts[k], ...pts[k + 1], ...pts[k + 2]); g.closePath(); g.globalAlpha = a; const d = g.createRadialGradient(ox, oy, 5, ox, oy, ray); d.addColorStop(0, R.b); d.addColorStop(1, 'rgba(255,248,238,.42)'); g.fillStyle = d; g.fill(); g.globalAlpha = 1; };
+    const rayons = (ox, oy, ray, a0, a1) => { g.strokeStyle = R.o; g.lineWidth = 1.2; g.globalAlpha = .5; for (let k = 1; k < 12; k++) { const t = mix(a0, a1, k / 12); g.beginPath(); g.moveTo(ox, oy); g.lineTo(ox + Math.cos(t) * ray, oy + Math.sin(t) * ray); g.stroke(); } g.globalAlpha = 1; };
+    for (const s of [-1, 1]) {
+      voile([[X(.17), 28 * s], [X(.19), 70 * s], [X(.27), 112 * s], [X(.36), 108 * s], [X(.37), 84 * s], [X(.31), 48 * s], [X(.25), 32 * s]], 120, X(.19), 30 * s, .82); rayons(X(.19), 30 * s, 92, s * .75, s * 1.35);
+      voile([[X(.46), 26 * s], [X(.50), 50 * s], [X(.55), 64 * s], [X(.60), 58 * s], [X(.59), 42 * s], [X(.55), 28 * s], [X(.52), 24 * s]], 70, X(.47), 26 * s, .7);
+      voile([[X(.735), 0], [X(.80), 14 * s], [X(.90), 58 * s], [X(.995), 54 * s], [X(.96), 34 * s], [X(.92), 14 * s], [X(.905), 0]], 150, X(.74), 0, .85); rayons(X(.74), 0, 122, s * .04, s * .44);
+    }
+    g.save(); corps(); g.shadowColor = 'rgba(0,0,0,.4)'; g.shadowBlur = 8; g.fillStyle = R.b; g.fill(); g.shadowBlur = 0; g.clip();
+    for (const [f, u, v, l, h] of R.t) { g.fillStyle = f; g.beginPath(); for (let k = 0; k <= 18; k++) { const a = k * TAU / 18, q = 1 + .17 * Math.sin(a * 3 + i + u * 9) + .10 * Math.sin(a * 5 + u * 30); g.lineTo(X(u) + Math.cos(a) * l * 512 * q, v + Math.sin(a) * h * q); } g.fill(); }
+    g.strokeStyle = 'rgba(70,24,10,.20)'; g.lineWidth = 1.1; for (let x = 0; x < 34; x++) for (let y = -5; y <= 5; y++) { const a = X(.19) + x * 9.2, b = y * 8.6 + (x % 2) * 4.3; g.beginPath(); g.arc(a, b, 5.4, -1.25, 1.25); g.stroke(); }
+    const d = g.createLinearGradient(0, -42, 0, 42); [[0, 'rgba(20,16,40,.60)'], [.24, 'rgba(20,16,40,.12)'], [.5, 'rgba(255,255,255,.22)'], [.76, 'rgba(20,16,40,.12)'], [1, 'rgba(20,16,40,.60)']].forEach(x => d.addColorStop(...x)); g.fillStyle = d; g.fillRect(0, -50, 512, 100);
+    g.strokeStyle = 'rgba(60,20,10,.28)'; g.lineWidth = 1.6; for (const s of [-1, 1]) { g.beginPath(); g.moveTo(X(.155), 8 * s); g.quadraticCurveTo(X(.17), 24 * s, X(.125), 36 * s); g.stroke(); }
+    g.restore();
+    g.globalAlpha = .62; g.fillStyle = R.t[0][0]; g.beginPath(); g.moveTo(X(.27), 0); g.quadraticCurveTo(X(.40), -9, X(.60), -1); g.quadraticCurveTo(X(.42), 6, X(.27), 0); g.fill(); g.globalAlpha = 1; g.strokeStyle = 'rgba(80,30,10,.5)'; g.lineWidth = 1; g.beginPath(); g.moveTo(X(.27), 0); g.lineTo(X(.6), -1); g.stroke();
+    for (const s of [-1, 1]) { g.fillStyle = '#0c0a10'; g.beginPath(); g.ellipse(X(.076), 22.5 * s, 5, 4, 0, 0, TAU); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.arc(X(.073), 21.5 * s, 1.4, 0, TAU); g.fill(); g.strokeStyle = R.b; g.lineWidth = 2; g.beginPath(); g.moveTo(X(.022), 9 * s); g.quadraticCurveTo(X(.008), 16 * s, X(.012), 24 * s); g.stroke(); }
+    g.restore();
+  });
+  return c;
+}
+
+// ---------- shaders ----------
+const TETE = `#version 300 es
+precision highp float; precision highp int; precision highp sampler2D;
+uniform vec2 R; uniform float s, t, px; uniform vec4 bas; uniform float creux;
+uniform vec4 L[12]; uniform vec3 LC[12]; uniform int NL;
+float bassin(vec2 p){ vec2 a=abs(p-bas.xy)-bas.zw; return max(length(max(a,0.))+min(max(a.x,a.y),0.), creux-length(a)); }
+`;
+const VS = `#version 300 es
+in vec2 a; void main(){ gl_Position=vec4(a,0.,1.); }`;
+const FS_ONDE = TETE + `uniform sampler2D O; uniform vec2 cel; uniform vec4 D[10]; uniform int ND; out vec4 f;
+void main(){ ivec2 i=ivec2(gl_FragCoord.xy); vec2 p=gl_FragCoord.xy*cel; if(bassin(p)>0.){ f=vec4(0.); return; }
+ vec2 o=texelFetch(O,i,0).xy; float h=o.x, m=0.; ivec2 z=textureSize(O,0)-1;
+ for(int k=0;k<4;k++){ ivec2 e=k==0?ivec2(1,0):k==1?ivec2(-1,0):k==2?ivec2(0,1):ivec2(0,-1); m+= bassin(p+vec2(e)*cel)>0. ? h : texelFetch(O,clamp(i+e,ivec2(0),z),0).x; }
+ float v=(o.y+(m*.25-h)*1.7)*.9965; h=(h+v)*.9992;
+ for(int k=0;k<ND;k++){ vec2 d=(p-D[k].xy)/D[k].z; float q=dot(d,d); h+=D[k].w*(1.-q)*exp(-q); }
+ f=vec4(clamp(h,-3.,3.),clamp(v,-3.,3.),0.,1.); }`;
+const FS_FOND = TETE + `uniform sampler2D sol, relief, O; out vec4 f;
+float caus(vec2 q,float w){ vec2 p=mod(q*6.2832,6.2832)-250., i=p; float c=1.; for(int n=0;n<4;n++){ float u=w*(1.-3.5/float(n+1)); i=p+vec2(cos(u-i.x)+sin(u+i.y),sin(u-i.y)+cos(u+i.x)); c+=1./length(vec2(p.x/(sin(i.x+u)/.005),p.y/(cos(i.y+u)/.005))); } c=1.17-pow(c/4.,1.4); return pow(abs(c),8.); }
+void main(){ vec2 p=vec2(gl_FragCoord.x*px,R.y-gl_FragCoord.y*px), u=p/R; float d=bassin(p); if(d>6.*s){ f=vec4(0.,0.,0.,1.); return; }
+ vec3 c=texture(sol,u).rgb; c*=c; vec3 r=texture(relief,u).rgb; vec2 b=(r.xy-.5)*1.5;
+ vec2 e=2.2/vec2(textureSize(O,0)); float h=texture(O,u).x, lap=texture(O,u+vec2(e.x,0.)).x+texture(O,u-vec2(e.x,0.)).x+texture(O,u+vec2(0.,e.y)).x+texture(O,u-vec2(0.,e.y)).x-4.*h;
+ float k=min(caus(p/(190.*s)+vec2(t*.006,0.),t*.42+9.),1.6), foc=clamp(1.-lap*3.2,.25,3.2);
+ vec3 lum=vec3(.075,.150,.255)*(.62+k*1.05)*foc*(1.+b.x*.5-b.y*.5);
+ vec3 bri=vec3(0.);
+ for(int i=0;i<NL;i++){ vec2 v=L[i].xy-p; float q=dot(v,v)/(L[i].z*L[i].z), at=L[i].w/((1.+q)*(1.+q)); vec3 n=normalize(vec3(v,34.*s));
+   lum+=LC[i]*at*(.75+k*.55)*foc*max(.2,1.+dot(b,n.xy)*1.3); bri+=LC[i]*at*pow(max(0.,1.-length(n.xy*.5-b*.6)),14.)*r.z*.35; }
+ c=c*lum+bri; c*=mix(.22,1.,smoothstep(0.,-26.*s,d));
+ f=vec4(sqrt(c*.5),1.); }`;
+const FS_EAU = TETE + `uniform sampler2D sol, relief, O, F, M; uniform vec4 lune, boite; uniform vec3 mot; out vec4 f;
+float ha(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+float no(vec2 p){ vec2 i=floor(p),g=fract(p); g=g*g*(3.-2.*g); return mix(mix(ha(i),ha(i+vec2(1,0)),g.x),mix(ha(i+vec2(0,1)),ha(i+1.),g.x),g.y); }
+float fb(vec2 p){ return no(p)*.5+no(p*2.1)*.27+no(p*4.3)*.15+no(p*9.)*.08; }
+vec3 fond(vec2 p){ vec3 c=texture(F,vec2(p.x/R.x,1.-p.y/R.y)).rgb; return c*c*2.; }
+void main(){ vec2 p=vec2(gl_FragCoord.x*px,R.y-gl_FragCoord.y*px), u=p/R; float d=bassin(p); vec3 eau=vec3(0.), sec=vec3(0.);
+ if(d<1.){
+  vec2 e=1./vec2(textureSize(O,0)); vec2 n=vec2(texture(O,u-vec2(e.x,0.)).x-texture(O,u+vec2(e.x,0.)).x, texture(O,u-vec2(0.,e.y)).x-texture(O,u+vec2(0.,e.y)).x);
+  vec2 w=p/(38.*s); n=n*1.5+.020*vec2(sin(w.y*1.7+t*.9+sin(w.x*.8+t*.3)*1.5)+.6*sin(w.x*2.3-w.y*1.1-t*1.3), cos(w.x*1.5-t*.8+sin(w.y*.9-t*.4)*1.5)+.6*cos(w.y*2.6+w.x*.9+t*1.1));
+  n/=1.+length(n)*.8;
+  vec2 q=n*44.*s; eau=vec3(fond(p+q*.93).r,fond(p+q).g,fond(p+q*1.07).b);
+  eau=mix(vec3(dot(eau,vec3(.3,.5,.2))),eau,1.28); eau*=vec3(.70,.98,1.04)*(1.-mot.z*.55); eau+=vec3(.002,.012,.020);
+  float po=dot(n,vec2(.55,-.83)); eau*=clamp(1.+po*2.6,.35,2.4); eau+=vec3(.16,.30,.46)*max(po-.035,0.)*1.5; // les vagues prennent la lumière de la lune
+  vec3 N=normalize(vec3(n*2.6,1.));
+  vec2 m=p-lune.xy+n*150.*s; float r=length(m)/lune.z, pl=smoothstep(1.05,.93,r), mer=fb(m/lune.z*1.7+3.); 
+  eau=mix(eau, vec3(.86,.93,1.)*(.95-.42*smoothstep(.42,.68,mer)-.12*r*r), pl*.93); eau+=vec3(.20,.32,.50)*exp(-r*r*.22)*.30*(1.-pl);
+  vec2 g=(p+n*110.*s)/(24.*s), c=floor(g); float z=ha(c); if(z>.90) eau+=vec3(.7,.85,1.)*exp(-dot(fract(g)-.5-.3*vec2(ha(c+3.)-.5,ha(c+7.)-.5),fract(g)-.5-.3*vec2(ha(c+3.)-.5,ha(c+7.)-.5))*420.)*(.45+.35*sin(t*1.5+z*90.));
+  eau+=vec3(.62,.80,1.)*pow(max(dot(N,normalize(vec3(.16,-.24,1.))),0.),240.)*.55*smoothstep(.03,.16,length(n));
+  for(int i=0;i<NL;i++){ vec2 v=L[i].xy-p; float at=L[i].w/(1.+dot(v,v)/(L[i].z*L[i].z*2.2)); vec3 hv=normalize(normalize(vec3(v,46.*s))+vec3(0.,0.,1.)); eau+=LC[i]*at*pow(max(dot(N,hv),0.),70.)*.42*smoothstep(.015,.14,length(n)); }
+  if(mot.x>0.){ vec2 y=(p+n*24.*s-boite.xy)/boite.zw; if(all(greaterThan(y,vec2(0.)))&&all(lessThan(y,vec2(1.)))){ vec3 k=texture(M,y).rgb; float a=mot.x*smoothstep(mot.y,mot.y+.14,y.x), sc=.88+.12*sin(t*3.+y.x*17.+y.y*9.); eau=mix(eau,vec3(1.,.72,.32)*1.35,k.r*a*.86*sc); eau+=vec3(1.,.48,.14)*k.g*a*.75*sc; } }
+ }
+ if(d>-1.){
+  vec2 gd=normalize(vec2(bassin(p+vec2(1.,0.))-bassin(p-vec2(1.,0.)),bassin(p+vec2(0.,1.))-bassin(p-vec2(0.,1.)))+1e-5);
+  float bord=13.*s, ma=1.-smoothstep(bord-.7,bord+.7,d), la=smoothstep(bord-.7,bord+.4,d)*(1.-smoothstep(bord+2.2*s,bord+2.2*s+1.,d));
+  vec3 c=texture(sol,u).rgb; c*=c; vec2 b=(texture(relief,u).xy-.5)*1.1; float gl=texture(relief,u).z;
+  float ve=abs(fb(p/(34.*s)+fb(p/(17.*s))*1.6)-.5); vec3 mb=mix(vec3(.50,.47,.45),vec3(.86,.82,.77),smoothstep(0.,.09,ve));
+  float pr=(d/bord-.5)*2.; vec2 bm=gd*(pr>0.?pow(pr,5.):-pow(-pr,5.))*1.1;
+  c=mix(c,mb,ma); b=mix(b,bm,ma); gl=mix(gl,.5,ma); c=mix(c,vec3(.85,.55,.18),la);
+  c*=1.-.55*(1.-smoothstep(bord+2.*s,bord+11.*s,d))*(1.-ma)*(1.-la);
+  vec3 lum=vec3(.050,.080,.140)*(1.+b.x*.5-b.y*.7), br=vec3(0.);
+  for(int i=0;i<NL;i++){ vec2 v=L[i].xy-p; float q=dot(v,v)/(L[i].z*L[i].z), at=L[i].w/((1.+q)*(1.+q)); vec3 n=normalize(vec3(v,30.*s)); lum+=LC[i]*at*max(.12,.9+dot(b,n.xy)*1.5); br+=LC[i]*at*pow(max(0.,1.-length(n.xy*.5-b*.7)),16.)*gl*.3; }
+  sec=c*lum+br;
+ }
+ vec3 c=mix(eau,sec,smoothstep(-.6,.6,d));
+ vec2 v=u-.5; c*=1.-dot(v,v)*.55; c=1.-exp(-c*1.75); c=sqrt(c); c+=(ha(gl_FragCoord.xy+fract(t))-.5)/200.;
+ f=vec4(c,1.); }`;
+const VS_IMG = `#version 300 es
+in vec4 a; in vec4 c; in float k; uniform vec2 R; uniform float haut; out vec2 u; out vec4 co; out float ad;
+void main(){ u=a.zw; co=c; ad=k; gl_Position=vec4(a.x/R.x*2.-1.,1.-a.y/R.y*2.,0.,1.); }`;
+const FS_IMG = `#version 300 es
+precision highp float; in vec2 u; in vec4 co; in float ad; uniform sampler2D P; out vec4 f;
+void main(){ vec4 x=texture(P,u); f=vec4(x.rgb*co.rgb*co.a, x.a*co.a*(1.-ad)); }`;
+const FS_KOI = TETE + `in vec2 u; in vec4 co; in float ad; uniform sampler2D P; out vec4 f;
+void main(){ vec4 x=texture(P,u); if(ad>.5){ f=vec4(0.,0.,0.,x.a*co.a); return; } vec2 p=vec2(gl_FragCoord.x*px,R.y-gl_FragCoord.y*px);
+ vec3 lum=vec3(.27,.30,.38); for(int i=0;i<NL;i++){ vec2 v=L[i].xy-p; float q=dot(v,v)/(L[i].z*L[i].z); lum+=LC[i]*L[i].w/((1.+q)*(1.+q)); }
+ vec3 c=x.rgb/max(x.a,.001); c=c*c*lum; f=vec4(sqrt(c*.5)*x.a,x.a)*co.a; }`;
+
+// ---------- WebGL ----------
+const U = {}, tex = {};
+let vide, vaoP, vboP, flot = true, eauG = null, eauF = null, fondF = null, grille = [1, 1];
+function prog(nom, vs, fs) {
+  const p = gl.createProgram(); for (const [t, x] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) { const h = gl.createShader(t); gl.shaderSource(h, x); gl.compileShader(h); if (!gl.getShaderParameter(h, gl.COMPILE_STATUS)) console.error(nom, gl.getShaderInfoLog(h)); gl.attachShader(p, h); }
+  gl.bindAttribLocation(p, 0, 'a'); gl.bindAttribLocation(p, 1, 'c'); gl.bindAttribLocation(p, 2, 'k'); gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) console.error(nom, gl.getProgramInfoLog(p));
+  const u = { p }; for (let i = 0; i < gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i++) { const n = gl.getActiveUniform(p, i).name; u[n.replace('[0]', '')] = gl.getUniformLocation(p, n); } U[nom] = u;
+}
+function image(nom, src, mip) {
+  gl.activeTexture(gl.TEXTURE0); tex[nom] ||= gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex[nom]); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, src); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mip ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR); if (mip) gl.generateMipmap(gl.TEXTURE_2D);
+}
+function surface(w, h, reel, vieux) {
+  if (vieux) { gl.deleteTexture(vieux.t); gl.deleteFramebuffer(vieux.f); }
+  gl.activeTexture(gl.TEXTURE0); const t = gl.createTexture(), f = gl.createFramebuffer(); gl.bindTexture(gl.TEXTURE_2D, t);
+  reel ? gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null) : gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  for (const [a, b] of [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR]]) gl.texParameteri(gl.TEXTURE_2D, a, b);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+  const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE; gl.clearColor(0, 0, 0, 1); if (ok) gl.clear(gl.COLOR_BUFFER_BIT); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  return { t, f, w, h, ok };
+}
+function demarrerGL() {
+  flot = !!(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'));
+  prog('onde', VS, FS_ONDE); prog('fond', VS, FS_FOND); prog('eau', VS, FS_EAU); prog('img', VS_IMG, FS_IMG); prog('koi', VS_IMG, FS_KOI);
+  vide = gl.createVertexArray(); gl.bindVertexArray(vide); const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  vaoP = gl.createVertexArray(); gl.bindVertexArray(vaoP); vboP = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vboP);
+  [[0, 4, 0], [1, 4, 16], [2, 1, 32]].forEach(([i, n, o]) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, 36, o); });
+  image('planche', planche(), true); image('koi', koi(), true);
+}
+function commun(u) { gl.useProgram(u.p); gl.uniform2f(u.R, W, H); gl.uniform1f(u.s, S); gl.uniform1f(u.t, T % 1000); gl.uniform1f(u.px, W / cv.width); gl.uniform4f(u.bas, B.cx, B.cy, B.hx, B.hy); gl.uniform1f(u.creux, B.r); if (u.L) { gl.uniform4fv(u.L, LUM); gl.uniform3fv(u.LC, TEINTE); gl.uniform1i(u.NL, nLum); } }
+function lier(u, l) { l.forEach(([n, t], i) => { if (!u[n]) return; gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(u[n], i); }); }
+// file de rectangles et de rubans
+let V = new Float32Array(9 * 24000), nV = 0;
+const sommet = (x, y, u, v, r, g, b, a, k) => { if (nV + 9 > V.length) return; V[nV++] = x; V[nV++] = y; V[nV++] = u; V[nV++] = v; V[nV++] = r; V[nV++] = g; V[nV++] = b; V[nV++] = a; V[nV++] = k; };
+function poser([ax, ay, at], x, y, t, a = 0, c = [1, 1, 1], o = 1, add = 0, ec = 1) {
+  const h = t / 2, C = Math.cos(a) * h, N = Math.sin(a) * h, u0 = (ax + 1) / 1024, u1 = (ax + at - 1) / 1024, v0 = (ay + 1) / 512, v1 = (ay + at - 1) / 512;
+  const P = [[-1, -1, u0, v0], [1, -1, u1, v0], [1, 1, u1, v1], [-1, 1, u0, v1]].map(([i, j, u, v]) => [x + i * C - j * ec * N, y + i * N + j * ec * C, u, v]);
+  for (const i of [0, 1, 2, 0, 2, 3]) sommet(...P[i], c[0], c[1], c[2], o, add);
+}
+function tracer(u, t) { if (!nV) return; gl.bindVertexArray(vaoP); gl.bindBuffer(gl.ARRAY_BUFFER, vboP); gl.bufferData(gl.ARRAY_BUFFER, V.subarray(0, nV), gl.STREAM_DRAW); lier(u, [['P', t]]); gl.drawArrays(gl.TRIANGLES, 0, nV / 9); nV = 0; }
+
+// ---------- le monde ----------
+let lanternes = [], petales = [], poissons = [], grains = [], ondes = [], gouttes = [], suite = [], coins = [];
+const LUM = new Float32Array(48), TEINTE = new Float32Array(36); let nLum = 0;
+const etat = { n: 'libre', t: 0, tour: 0 }, mot = { a: 0, front: 1, nuit: 0, pts: [], x: 0, y: 0, w: 1, h: 1 };
+const doigts = new Map(); let coups = [], curieux = { x: 0, y: 0, t: 99 }, faites = 0, cadeau = false;
+// le courant, sur une petite grille
+let CX = 1, CY = 1, fx, fy, gx, gy; const PAS = () => 26 * S;
+function courant(x, y) {
+  const p = PAS(), a = clamp(x / p - .5, 0, CX - 1.001), b = clamp(y / p - .5, 0, CY - 1.001), i = a | 0, j = b | 0, u = a - i, v = b - j, k = j * CX + i;
+  const f = F => mix(mix(F[k], F[k + 1], u), mix(F[k + CX], F[k + CX + 1], u), v), dx = (x - B.cx) / B.hx, dy = (y - B.cy) / B.hy;
+  return [f(fx) - dy * 5 * S + Math.sin(y / 70 / S + T * .13) * 3.5 * S, f(fy) + dx * 7 * S + Math.cos(x / 60 / S - T * .11) * 3.5 * S];
+}
+function pousser(x, y, vx, vy, r = 44 * S) { const p = PAS(); for (let j = 0; j < CY; j++) for (let i = 0; i < CX; i++) { const d = Math.hypot((i + .5) * p - x, (j + .5) * p - y) / r; if (d < 2.4) { const k = Math.exp(-d * d) * .3; fx[j * CX + i] += (vx - fx[j * CX + i]) * k; fy[j * CX + i] += (vy - fy[j * CX + i]) * k; } } }
+function onde(x, y, f = 1, r = 9) { gouttes.push([x, y, r * S, f * 1.5]); if (f > .3) ondes.push({ x, y, t: 0, f }); if (f >= 1) for (const [k, q] of [[.13, 1.25], [.27, .95], [.42, .6]]) suite.push([k, x, y, r * S, f * q]); } // la goutte rebondit : plusieurs ronds qui se suivent
+
+function peupler() {
+  petales = Array.from({ length: 24 }, (_, i) => { let x, y, n = 0; do { x = hasard(0, W); y = hasard(0, H); } while (bassin(x, y) > -26 * S && n++ < 90); return { x, y, vx: 0, vy: 0, a: rnd() * TAU, va: hasard(-.2, .2), s: hasard(13, 21) * S, k: i % 3, p: rnd() * TAU }; });
+  poissons = [[.3, .35, 0, 1.05], [.7, .62, 1, .92], [.55, .25, 2, 1.12], [.35, .75, 3, .98], [.62, .82, 0, .8], [.4, .5, 1, .72]].map(([u, v, k, e], i) => { const x = B.cx + (u - .5) * 1.5 * B.hx, y = B.cy + (v - .5) * 1.7 * B.hy, a = rnd() * TAU, l = 104 * S * e; return { x, y, a, k, l, v: 20 * S, ph: rnd() * 9, but: rnd() * TAU, peur: 0, i, os: Array.from({ length: 14 }, (_, n) => [x - Math.cos(a) * l * n / 13, y - Math.sin(a) * l * n / 13]) }; });
+  placerCoins();
+}
+function placerCoins() {
+  coins = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([i, j], n) => ({ x: B.cx + i * (B.hx - B.r * .02), y: B.cy + j * (B.hy - B.r * .02), n }));
+}
+const libreA = (x, y) => bassin(x, y) < -30 * S;
+function naitre(x, y) { const l = { x, y, vx: 0, vy: 0, a: rnd() * TAU, va: hasard(.05, .16) * (rnd() < .5 ? -1 : 1), g: 0, feu: 0, tenue: true, p: rnd() * 99, c: [[1, 1, 1], [1, .86, .92], [1, .96, .82], [.98, .82, .80]][lanternes.length % 4], fin: 0 }; lanternes.push(l); faites = lanternes.length; aide.classList.remove('on'); cadeau = true; note(faites - 1); if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.(14); onde(x, y, .5, 12); return l; }
+
+// ---------- le mot ----------
+function preparerMot() {
+  const txt = MOTS[etat.tour % MOTS.length], w = Math.round(W * .86), h = Math.round(w * .56), k = 2, [c, g] = toile(w * k, h * k);
+  g.scale(k, k); g.direction = 'rtl'; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; const F = q => `700 ${q}px "Noto Naskh Arabic", "Noto Naskh Arabic UI", "Geeza Pro", "Arabic Typesetting", "Segoe UI", sans-serif`;
+  g.font = F(100); const m = g.measureText(txt), larg = m.actualBoundingBoxLeft + m.actualBoundingBoxRight, haut = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent, q = 100 * Math.min(w * .84 / larg, h * .72 / haut); g.font = F(q);
+  const z = g.measureText(txt), ox = w / 2 + (z.actualBoundingBoxLeft - z.actualBoundingBoxRight) / 2, oy = h / 2 + (z.actualBoundingBoxAscent - z.actualBoundingBoxDescent) / 2;
+  g.fillStyle = '#fff'; g.fillText(txt, ox, oy); const d = g.getImageData(0, 0, w * k, h * k).data, plein = (x, y) => d[((y * k | 0) * w * k + (x * k | 0)) * 4 + 3] > 140;
+  const [o, e] = toile(w * k, h * k); e.scale(k, k); e.fillStyle = '#000'; e.fillRect(0, 0, w, h); e.globalCompositeOperation = 'lighter'; e.font = F(q); e.direction = 'rtl'; e.textAlign = 'center';
+  e.fillStyle = '#f00'; e.filter = `blur(${.8 * k}px)`; e.fillText(txt, ox, oy); e.fillStyle = '#0f0'; e.filter = `blur(${9 * k}px)`; e.fillText(txt, ox, oy); e.filter = 'none';
+  image('mot', o); mot.x = (W - w) / 2; mot.y = B.cy - h / 2; mot.w = w; mot.h = h; mot.pts = [];
+  const pas = 6.4 * S; for (let y = pas / 2; y < h; y += pas) for (let x = pas / 2; x < w; x += pas) { const a = x + hasard(-.3, .3) * pas, b = y + hasard(-.3, .3) * pas; if (plein(a, b)) mot.pts.push([mot.x + a, mot.y + b, a / w]); }
+}
+function ceremonie(dt) {
+  etat.t += dt; const t = etat.t;
+  if (etat.n === 'libre') { if (lanternes.length >= COMBIEN && !lanternes.some(l => l.tenue) && t > 0 && lanternes.every(l => l.g > .98)) { etat.n = 'appel'; etat.t = 0; preparerMot(); const L = lanternes.slice().sort((a, b) => a.y - b.y), h = Math.ceil(L.length / 2);
+    for (const [liste, s] of [[L.slice(0, h), -1], [L.slice(h), 1]]) liste.sort((a, b) => a.x - b.x).forEach((l, i, z) => { const u = z.length > 1 ? i / (z.length - 1) * 2 - 1 : 0; l.bx = B.cx + u * B.hx * .66; l.by = B.cy + s * (mot.h * .5 + (52 - 30 * u * u) * S); }); melodie(1.2); } return; }
+  mot.nuit = doux(1.5, 4, t) * (1 - doux(14, 16.5, t));
+  if (t > 2.8 && !etat.seme) { etat.seme = true; const L = lanternes; grains = mot.pts.map(([x, y, u]) => { let l = L[0], b = 1e9; for (const m of L) { const d = Math.hypot(m.bx - x, m.by - y) * hasard(.7, 1.3); if (d < b) { b = d; l = m; } } return { l, x: l.x, y: l.y, bx: x, by: y, d: (1 - u) * 2.8 + rnd() * .35, t: 0, du: hasard(1.1, 1.7), c: hasard(-1, 1) * 40 * S, p: rnd() * 9, vx: 0, vy: 0 }; }); }
+  mot.a = doux(3.8, 5, t) * (1 - doux(13.4, 15.2, t)); mot.front = mix(1.05, -.2, clamp((t - 3.9) / 3.1));
+  if (t > 13.6 && !etat.fin) { etat.fin = true; for (const g of grains) { const a = Math.atan2(g.by - B.cy, g.bx - B.cx) + hasard(-.9, .9), v = hasard(14, 70) * S; g.vx = Math.cos(a) * v; g.vy = Math.sin(a) * v; g.f = hasard(1.6, 3.8); } onde(B.cx, B.cy, 1.6, 22); }
+  if (t > 15.5) for (const l of lanternes) l.fin = Math.min(1, l.fin + dt / 3.2);
+  if (t > 19.2) { lanternes = []; grains = []; faites = 0; Object.assign(etat, { n: 'libre', t: 0, seme: false, fin: false, tour: etat.tour + 1 }); mot.a = mot.nuit = 0; }
+}
+
+// ---------- mouvement ----------
+function vivre(dt) {
+  T += dt; curieux.t += dt; const vOnde = 140 * W / 412; // vitesse des ondes, voir « propager »
+  for (let k = 0; k < fx.length; k++) { gx[k] = fx[k]; gy[k] = fy[k]; }
+  const am = Math.pow(.42, dt); for (let j = 0; j < CY; j++) for (let i = 0; i < CX; i++) { const k = j * CX + i, a = i ? k - 1 : k, b = i < CX - 1 ? k + 1 : k, c = j ? k - CX : k, d = j < CY - 1 ? k + CX : k; fx[k] = mix(gx[k], (gx[a] + gx[b] + gx[c] + gx[d]) / 4, .12) * am; fy[k] = mix(gy[k], (gy[a] + gy[b] + gy[c] + gy[d]) / 4, .12) * am; }
+  for (const o of ondes) o.t += dt; ondes = ondes.filter(o => o.t < 3);
+  suite = suite.filter(g => (g[0] -= dt) > 0 || (gouttes.push(g.slice(1)), false));
+  // la fontaine, en haut, et quelques gouttes
+  if (rnd() < dt * 9) gouttes.push([B.cx + hasard(-3, 3) * S, B.cy - B.hy + 19 * S, 6 * S, hasard(.10, .24)]);
+  if (rnd() < dt * .16) { const x = hasard(0, W), y = hasard(0, H); if (libreA(x, y)) onde(x, y, .35, 6); }
+  for (const d of doigts.values()) { d.t += dt; d.fixe += dt; if (!d.l && !d.faite && d.fixe > .38 && etat.n === 'libre' && lanternes.length < COMBIEN && libreA(d.x, d.y) && !lanternes.some(l => Math.hypot(l.x - d.x, l.y - d.y) < 30 * S)) { d.l = naitre(d.x, d.y); d.faite = true; } if (d.fixe > .2) Object.assign(curieux, { x: d.x, y: d.y, t: 0 }); if (d.l) { d.l.x += (d.x - d.l.x) * Math.min(1, dt * 14); d.l.y += (d.y - d.l.y) * Math.min(1, dt * 14); } }
+  ceremonie(dt);
+  const flotter = (o, r, prise) => {
+    const [cx, cy] = courant(o.x, o.y); o.vx += (cx - o.vx) * dt * prise; o.vy += (cy - o.vy) * dt * prise;
+    for (const w of ondes) { const dx = o.x - w.x, dy = o.y - w.y, d = Math.hypot(dx, dy) || 1, e = Math.abs(d - w.t * vOnde) / (15 * S); if (e < 1.5) { const k = w.f * Math.exp(-e * e) * 150 * S * dt * Math.exp(-w.t * .9) * Math.min(1, prise / 1.6); o.vx += dx / d * k; o.vy += dy / d * k; } }
+    const s = bassin(o.x, o.y) + r; if (s > 0) { const [a, b] = pente(o.x, o.y), v = o.vx * a + o.vy * b; if (v > 0) { o.vx -= a * v * 1.3; o.vy -= b * v * 1.3; } o.x -= a * s * .25; o.y -= b * s * .25; }
+    o.x += o.vx * dt; o.y += o.vy * dt;
+  };
+  for (const l of lanternes) {
+    l.g = Math.min(1, l.g + dt / .95); l.feu = doux(.45, 1, l.g) * (1 - l.fin); l.a += l.va * dt;
+    if (l.tenue) continue;
+    if (etat.n === 'appel') { const f = etat.t > 15.5 ? 0 : Math.min(2.2, etat.t * .9); l.vx += ((l.bx - l.x) * 1.3 * f - l.vx * 2) * dt; l.vy += ((l.by - l.y) * 1.3 * f - l.vy * 2) * dt; }
+    for (const m of lanternes) if (m !== l) { const dx = l.x - m.x, dy = l.y - m.y, d = Math.hypot(dx, dy) || 1; if (d < 58 * S) { const k = (58 * S - d) * 2.4 * dt; l.vx += dx / d * k; l.vy += dy / d * k; } }
+    flotter(l, 30 * S, etat.n === 'appel' && etat.t < 15.5 ? .2 : 1.1);
+  }
+  for (const p of petales) {
+    p.a += (p.va + (p.vx - p.vy) * .006 / S) * dt; p.p += dt;
+    for (const m of lanternes) { const dx = p.x - m.x, dy = p.y - m.y, d = Math.hypot(dx, dy) || 1, r = 34 * S * m.g; if (d < r) { p.vx += dx / d * (r - d) * 9 * dt; p.vy += dy / d * (r - d) * 9 * dt; } }
+    if (mot.nuit > 0) { const dx = (p.x - B.cx) / (mot.w * .5), dy = (p.y - B.cy) / (mot.h * .42), q = dx * dx + dy * dy; if (q < 1.25) p.vy += (dy < 0 ? -1 : 1) * 60 * S * dt * mot.nuit; }
+    flotter(p, p.s * .5, 1.8);
+  }
+  for (const f of poissons) nager(f, dt);
+  for (const g of grains) {
+    g.t += dt; const k = clamp((g.t - g.d) / g.du);
+    if (g.f) { g.f -= dt; g.vx *= 1 - dt * .5; g.vy *= 1 - dt * .5; g.x += g.vx * dt; g.y += g.vy * dt; g.o = clamp(g.f / 1.4); if (g.f <= 0) g.f = 1e-6; }
+    else if (k <= 0) { g.o = 0; } else { if (!g.pr) { g.pr = 1; g.x0 = g.l.x; g.y0 = g.l.y; } const e = 1 - Math.pow(1 - k, 3), dx = g.bx - g.x0, dy = g.by - g.y0, n = Math.hypot(dx, dy) || 1, c = Math.sin(e * Math.PI) * g.c; g.x = g.x0 + dx * e - dy / n * c + Math.sin(T * 1.3 + g.p) * .7 * S; g.y = g.y0 + dy * e + dx / n * c + Math.cos(T * 1.1 + g.p) * .7 * S; g.o = Math.min(1, k * 6); }
+  }
+}
+function nager(f, dt) {
+  f.peur = Math.max(0, f.peur - dt); f.but += (rnd() - .5) * dt * 2.4; let vx = Math.cos(f.but) * .7 + Math.cos(f.a) * .6, vy = Math.sin(f.but) * .7 + Math.sin(f.a) * .6, v = (17 + 5 * Math.sin(T * .5 + f.i * 2)) * S;
+  const bord = bassin(f.x, f.y) + 46 * S; if (bord > 0) { const [a, b] = pente(f.x, f.y), k = bord / (22 * S); vx -= a * k; vy -= b * k; if (bord > 12 * S) f.but = Math.atan2(-b, -a) + hasard(-.8, .8); }
+  for (const o of poissons) if (o !== f) { const dx = f.x - o.x, dy = f.y - o.y, d = Math.hypot(dx, dy) || 1; const e = (curieux.t < 1.6 ? 30 : 52) * S; if (d < e) { const k = (1 - d / e) * 1.4; vx += dx / d * k; vy += dy / d * k; } }
+  if (f.peur > 0) { const dx = f.x - f.px, dy = f.y - f.py, d = Math.hypot(dx, dy) || 1; vx += dx / d * 3.2 * f.peur; vy += dy / d * 3.2 * f.peur; v = mix(v, 210 * S, clamp(f.peur)); }
+  else if (curieux.t < 1.6 && f.i !== 3) { const a = f.i * TAU / 6 + T * .25, r = 34 * S, dx = curieux.x + Math.cos(a) * r - f.x, dy = curieux.y + Math.sin(a) * r - f.y, d = Math.hypot(dx, dy) || 1; vx += dx / d * 2.4; vy += dy / d * 2.4; v = clamp(d * .9, 9 * S, 74 * S); }
+  else if (etat.n === 'appel') { const dx = (f.x - B.cx) / (B.hx * .8), dy = (f.y - B.cy) / (B.hy * .66), q = Math.hypot(dx, dy) || 1; vx += -dy * 1.6 + dx / q * (1 - q) * 3; vy += dx * 1.6 + dy / q * (1 - q) * 3; v = 32 * S; }
+  let da = Math.atan2(vy, vx) - f.a; da = Math.atan2(Math.sin(da), Math.cos(da)); const vir = f.peur > 0 ? 5 : 1.05; f.va = mix(f.va || 0, clamp(da * 2.4, -vir, vir), Math.min(1, dt * 5)); f.a += f.va * dt; f.v += (v - f.v) * Math.min(1, dt * (f.peur > 0 ? 6 : 1.4)); f.ph += dt * (2.2 + f.v / S * .085);
+  const h = f.a + Math.sin(f.ph) * .10; f.x += Math.cos(h) * f.v * dt; f.y += Math.sin(h) * f.v * dt; const s = bassin(f.x, f.y) + 12 * S; if (s > 0) { const [a, b] = pente(f.x, f.y); f.x -= a * s; f.y -= b * s; }
+  f.os[0][0] = f.x; f.os[0][1] = f.y; const pas = f.l / 13; let ang = f.a + Math.PI;
+  for (let i = 1; i < 14; i++) { const p = f.os[i - 1], q = f.os[i]; let d = Math.atan2(q[1] - p[1], q[0] - p[0]) - ang; d = Math.atan2(Math.sin(d), Math.cos(d)); ang += clamp(d, -.13, .13); q[0] = p[0] + Math.cos(ang) * pas; q[1] = p[1] + Math.sin(ang) * pas; } // une échine souple, mais une échine
+}
+function peur(x, y, r, n = 1.5) { for (const f of poissons) if (Math.hypot(f.x - x, f.y - y) < r) { f.peur = n * hasard(.8, 1.2); f.px = x + hasard(-9, 9); f.py = y + hasard(-9, 9); onde(f.x, f.y, .3, 8); } curieux.t = 99; }
+
+// ---------- rendu ----------
+function propager(n) { // deux pas par image à 60 i/s
+  const u = U.onde; commun(u); gl.bindVertexArray(vide); gl.disable(gl.BLEND); gl.viewport(0, 0, ...grille); gl.uniform2f(u.cel, W / grille[0], H / grille[1]);
+  for (let i = 0; i < n; i++) { const g = i ? [] : gouttes.splice(0, 10); gl.uniform1i(u.ND, g.length); if (g.length) gl.uniform4fv(u.D, new Float32Array(g.flat())); gl.bindFramebuffer(gl.FRAMEBUFFER, eauF.f); lier(u, [['O', eauG.t]]); gl.drawArrays(gl.TRIANGLES, 0, 3);[eauG, eauF] = [eauF, eauG]; }
+}
+const vacille = p => .90 + .06 * Math.sin(T * 7.3 + p) + .05 * Math.sin(T * 12.7 + p * 2.3);
+function lumieres() {
+  nLum = 0; const aj = (x, y, r, f, c) => { if (nLum > 11) return; LUM.set([x, y, r, f], nLum * 4); TEINTE.set(c, nLum * 3); nLum++; };
+  for (const c of coins) aj(c.x, c.y, 66 * S, 1.25 * vacille(c.n * 5) * (1 - mot.nuit * .35), [1, .50, .19]);
+  for (const l of lanternes) aj(l.x, l.y, 74 * S, 1.7 * l.feu * vacille(l.p), [1, .55 * l.c[1], .24 * l.c[2]]);
+}
+const eclat = (x, y) => { let r = .30, g = .36, b = .50; for (let i = 0; i < nLum; i++) { const q = ((LUM[i * 4] - x) ** 2 + (LUM[i * 4 + 1] - y) ** 2) / LUM[i * 4 + 2] ** 2, a = LUM[i * 4 + 3] / (1 + q) / (1 + q) * .8; r += TEINTE[i * 3] * a; g += TEINTE[i * 3 + 1] * a; b += TEINTE[i * 3 + 2] * a; } return [Math.min(1.1, r), Math.min(1.1, g), Math.min(1.1, b)]; };
+function ruban(f, dx, dy, o, ombre) {
+  let p = null; const L = f.l * .25, v0 = f.k / 4 + .002, v1 = (f.k + 1) / 4 - .002;
+  for (let i = 0; i < 14; i++) { const a = f.os[Math.max(0, i - 1)], b = f.os[Math.min(13, i + 1)]; let nx = -(b[1] - a[1]), ny = b[0] - a[0]; const d = Math.hypot(nx, ny) || 1; nx /= d; ny /= d; const u = i / 13, on = Math.sin(f.ph - u * 4.4) * u * u * f.l * (.055 + f.v / S * .0004), x = f.os[i][0] + nx * on + dx, y = f.os[i][1] + ny * on + dy; const q = [x + nx * L, y + ny * L, x - nx * L, y - ny * L, u]; if (p) { const [A, B2, C, D] = [[p[0], p[1], p[4], v1], [p[2], p[3], p[4], v0], [q[0], q[1], u, v1], [q[2], q[3], u, v0]]; for (const s of [A, B2, C, B2, D, C]) sommet(...s, 1, 1, 1, o, ombre); } p = q; }
+}
+function rendre() {
+  lumieres(); const w = cv.width, h = cv.height;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fondF.f); gl.viewport(0, 0, w, h); gl.disable(gl.BLEND); gl.bindVertexArray(vide);
+  commun(U.fond); lier(U.fond, [['sol', tex.sol], ['relief', tex.relief], ['O', eauG.t]]); gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  for (const p of petales) poser(A.ombP, p.x - 7 * S, p.y + 11 * S, p.s * 1.25, p.a, [0, 0, 0], .42); for (const l of lanternes) poser(A.ombL, l.x - 3 * S, l.y + 6 * S, 62 * S * l.g, 0, [0, 0, 0], .55 * (1 - l.fin));
+  commun(U.img); tracer(U.img, tex.planche);
+  for (const f of poissons) ruban(f, -9 * S, 13 * S, .42, 1); for (const f of poissons) ruban(f, 0, 0, .96, 0); commun(U.koi); tracer(U.koi, tex.koi);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.disable(gl.BLEND); gl.bindVertexArray(vide); const u = U.eau; commun(u);
+  gl.uniform4f(u.lune, B.cx + B.hx * .44, B.cy - B.hy * .66, 25 * S, 0); gl.uniform3f(u.mot, mot.a, mot.front, mot.nuit); gl.uniform4f(u.boite, mot.x, mot.y, mot.w, mot.h);
+  lier(u, [['sol', tex.sol], ['relief', tex.relief], ['O', eauG.t], ['F', fondF.t], ['M', tex.mot]]); gl.drawArrays(gl.TRIANGLES, 0, 3);
+  // ce qui flotte
+  gl.enable(gl.BLEND);
+  for (const p of petales) poser(A.pet[p.k], p.x, p.y, p.s * (1 + .03 * Math.sin(p.p * 1.7)), p.a, eclat(p.x, p.y), 1, 0, .86 + .14 * Math.sin(p.p * .9));
+  for (const d of doigts.values()) if (!d.faite && d.fixe > .05 && etat.n === 'libre' && libreA(d.x, d.y)) poser(A.halo, d.x, d.y, 120 * S * clamp(d.fixe / .38), 0, [1, .6, .25], .55 * clamp(d.fixe / .38), 1);
+  for (const l of lanternes) {
+    const g = 1 - Math.pow(1 - l.g, 3), v = vacille(l.p), o = 1 - doux(.45, 1, l.fin), t = 64 * S * g * (1 - l.fin * .25), lu = .34 + .72 * l.feu;
+    poser(A.halo, l.x, l.y, 190 * S * g, 0, [1, .52, .20], .34 * l.feu * v, 1); poser(A.lan, l.x, l.y, t, l.a + (1 - g) * 2.4, l.c.map((c, i) => c * lu * [1, .97, .92][i]), o, 0, 1 + .025 * Math.sin(T * 1.2 + l.p));
+    poser(A.flam, l.x + Math.sin(T * 5 + l.p) * .7 * S, l.y - 1 * S, 27 * S * l.feu * v, Math.sin(T * 6 + l.p) * .2, [1, 1, 1], .95 * l.feu, 1);
+  }
+  for (const g of grains) if (g.o > 0) poser(A.grain, g.x, g.y, 11.5 * S * (.85 + .25 * Math.sin(T * 5 + g.p * 7)), 0, [1, .92, .78], g.o * .8, 1);
+  for (const c of coins) { const v = vacille(c.n * 5), d = 1 - mot.nuit * .35; poser(A.proj, c.x, c.y, 330 * S, T * .012 * (c.n % 2 ? 1 : -1) + c.n, [1, 1, 1], .42 * v * d, 1); poser(A.cui, c.x, c.y, 60 * S, TAU / 16 * (c.n % 2), [1, 1, 1], 1); poser(A.halo, c.x, c.y, 120 * S, 0, [1, .62, .26], .42 * v * d, 1); }
+  gl.viewport(0, 0, w, h); commun(U.img); tracer(U.img, tex.planche);
+}
+
+// ---------- son : fontaine, gouttes et qanoun, tout est synthétisé ----------
+let ac = null, sortie, salle; const GAMME = [293.66, 369.99, 392, 440, 466.16, 587.33, 554.37], cordes = {};
+function son() {
+  if (ac) { if (ac.state === 'suspended') ac.resume(); return; }
+  try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch { return; }
+  const sr = ac.sampleRate; sortie = ac.createGain(); sortie.gain.value = .8; sortie.connect(ac.destination); salle = ac.createConvolver(); const ir = ac.createBuffer(2, sr * 2.4, sr); for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 3.2); } salle.buffer = ir; const g = ac.createGain(); g.gain.value = .34; salle.connect(g); g.connect(sortie);
+  const n = sr * 4 | 0, b = ac.createBuffer(1, n, sr), d = b.getChannelData(0); let e = 0; for (let i = 0; i < n; i++) { e += (Math.random() * 2 - 1 - e) * .5; d[i] = e; }
+  for (let k = 0; k < 150; k++) { const o = Math.random() * n | 0, f = 500 + Math.random() * 1500, a = .05 + Math.random() * .22; for (let i = 0; i < sr * .05; i++) d[(o + i) % n] += Math.sin(i / sr * TAU * (f + i * .12)) * a * Math.exp(-i / sr * 90) * Math.min(1, i / 40); }
+  const s = ac.createBufferSource(), f = ac.createBiquadFilter(), v = ac.createGain(); s.buffer = b; s.loop = true; f.type = 'bandpass'; f.frequency.value = 950; f.Q.value = .5; v.gain.value = 0; v.gain.linearRampToValueAtTime(.085, ac.currentTime + 3); s.connect(f); f.connect(v); v.connect(sortie); v.connect(salle); s.start();
+}
+function corde(f, quand = 0, vol = .5) {
+  if (!ac) return; const sr = ac.sampleRate; if (!cordes[f]) { const N = Math.round(sr / f), n = sr * 2.6 | 0, b = ac.createBuffer(1, n, sr), d = b.getChannelData(0); let p = 0; for (let i = 0; i < N; i++) { p = mix(p, Math.random() * 2 - 1, .62); d[i] = p; } for (let i = N; i < n; i++) d[i] = (d[i - N] + (i > N ? d[i - N - 1] : 0)) * .4985; for (let i = n - 2000; i < n; i++) d[i] *= (n - i) / 2000; cordes[f] = b; }
+  const s = ac.createBufferSource(), g = ac.createGain(); s.buffer = cordes[f]; g.gain.value = vol; s.connect(g); g.connect(sortie); g.connect(salle); s.start(ac.currentTime + quand);
+}
+const note = i => { corde(GAMME[i % 7], 0, .5); corde(GAMME[i % 7] * 2, .05, .14); };
+function melodie(t0) { const m = [[0, 0], [1, .42], [2, .84], [3, 1.26], [4, 1.9], [3, 2.3], [2, 2.7], [3, 3.3], [5, 4.1], [4, 4.9], [3, 5.3], [2, 5.7], [1, 6.3], [2, 6.8], [1, 7.3], [0, 8.1]]; for (const [n, t] of m) { corde(GAMME[n], t0 + t, .42); if (n === 0 || n === 5) corde(GAMME[n] / 2, t0 + t + .03, .3); } }
+function plouf(x, f = 1) { if (!ac) return; const t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain(), h = 420 + Math.random() * 380; o.frequency.setValueAtTime(h, t); o.frequency.exponentialRampToValueAtTime(h * 2.1, t + .09); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.13 * f, t + .008); g.gain.exponentialRampToValueAtTime(.0005, t + .2); o.connect(g); g.connect(sortie); g.connect(salle); o.start(t); o.stop(t + .22); }
+document.addEventListener('visibilitychange', () => { if (ac) document.hidden ? ac.suspend() : ac.resume(); });
+
+// ---------- le doigt ----------
+const pos = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * W, (e.clientY - r.top) / r.height * H]; };
+cv.addEventListener('pointerdown', e => {
+  e.preventDefault(); son(); const [x, y] = pos(e); try { cv.setPointerCapture(e.pointerId); } catch {} doigts.set(e.pointerId, { x, y, ax: x, ay: y, t: 0, fixe: 0, l: null, faite: false, der: performance.now() });
+  if (bassin(x, y) < 0) { onde(x, y, 1, 10); plouf(x); coups = coups.filter(t => performance.now() - t < 1000); coups.push(performance.now()); if (coups.length >= 3) { peur(x, y, 210 * S); coups = []; } }
+});
+cv.addEventListener('pointermove', e => {
+  const d = doigts.get(e.pointerId); if (!d) return; const [x, y] = pos(e), t = performance.now(), dt = Math.max(.008, (t - d.der) / 1000), dx = x - d.x, dy = y - d.y, v = Math.hypot(dx, dy) / dt; d.der = t;
+  if (Math.hypot(x - d.ax, y - d.ay) > 11 * S) { d.ax = x; d.ay = y; d.fixe = 0; if (bassin(x, y) < 0) { gouttes.push([x, y, 9 * S, clamp(v / 700, .22, .8)]); } }
+  if (bassin(x, y) < 0) { const k = Math.min(1, 260 * S / (v || 1)); pousser(x, y, dx / dt * k, dy / dt * k); if (v > 900 * S) peur(x, y, 60 * S, .9); } d.x = x; d.y = y; if (d.l && bassin(x, y) > -30 * S) lacher(d);
+});
+function lacher(d) { if (d.l) { d.l.tenue = false; const [a, b] = courant(d.x, d.y); d.l.vx = a * .5; d.l.vy = b * .5 - 6 * S; onde(d.l.x, d.l.y, .5, 14); etat.t = etat.n === 'libre' ? -1.1 : etat.t; d.l = null; } }
+const lever = e => { const d = doigts.get(e.pointerId); if (!d) return; lacher(d); doigts.delete(e.pointerId); if (!cadeau && d.t < .38) { aide.textContent = AIDE[1]; aide.classList.add('on'); } };
+cv.addEventListener('pointerup', lever); cv.addEventListener('pointercancel', lever); addEventListener('contextmenu', e => e.preventDefault());
+
+// ---------- taille et boucle ----------
+function calibrer() { dpr = Math.min(devicePixelRatio || 1, 2) * qualite; cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); fondF = surface(cv.width, cv.height, false, fondF); }
+function dimensionner() {
+  const w = innerWidth || 412, h = innerHeight || 915; if (w === W && h === H && fondF) return; const V0 = fondF && [W, H, S, B]; W = w; H = h; S = Math.min(W / 412, H / 780); graine = 7;
+  B = { cx: W / 2, cy: H / 2, hx: W / 2 - 25 * S, hy: H / 2 - 40 * S, r: 50 * S };
+  calibrer(); const [c, r] = carreaux(Math.min(devicePixelRatio || 1, 2)); image('sol', c, true); image('relief', r, true);
+  if (!tex.mot) image('mot', toile(4, 4)[0]); const n = 230; grille = [n, Math.round(n * H / W)]; eauG = surface(...grille, flot, eauG); eauF = surface(...grille, flot, eauF);
+  CX = Math.ceil(W / PAS()) + 1; CY = Math.ceil(H / PAS()) + 1; fx = new Float32Array(CX * CY); fy = new Float32Array(CX * CY); gx = new Float32Array(CX * CY); gy = new Float32Array(CX * CY); 
+  if (!V0) return peupler();
+  // l'écran change de taille (barre d'adresse, rotation) : tout le monde garde sa place dans le bassin
+  const [, , s0, b0] = V0, k = S / s0, tx = x => B.cx + (x - b0.cx) / b0.hx * B.hx, ty = y => B.cy + (y - b0.cy) / b0.hy * B.hy;
+  for (const o of [...lanternes, ...petales, ...poissons, ...grains]) { const x = o.x, y = o.y; o.x = tx(x); o.y = ty(y); if (o.s) o.s *= k; if (o.l > 0) o.l *= k; if (o.os) for (const q of o.os) { q[0] = o.x + (q[0] - x) * k; q[1] = o.y + (q[1] - y) * k; } if (o.x0 != null) { o.x0 = tx(o.x0); o.y0 = ty(o.y0); } }
+  ondes = []; gouttes = []; placerCoins();
+  if (etat.n === 'appel') { const cy = mot.y + mot.h / 2, h0 = mot.h; preparerMot(); for (const l of lanternes) { const s = l.by < cy ? -1 : 1, u = (l.bx - b0.cx) / b0.hx; l.bx = B.cx + u * B.hx; l.by = B.cy + s * (mot.h * .5 + (Math.abs(l.by - cy) - h0 * .5) * k); } grains.forEach((g, i) => { const q = mot.pts[i % mot.pts.length]; g.bx = q[0]; g.by = q[1]; g.d = Math.min(g.d, g.t + .5); }); }
+}
+let avant = 0, reste = 0, mesure = [];
+function boucle(ms) {
+  requestAnimationFrame(boucle); const brut = (ms - avant) / 1000; avant = ms; const dt = clamp(brut, .001, .05);
+  vivre(dt); reste = Math.min(reste + dt * 120, 5); const n = reste | 0; reste -= n; if (flot && n) propager(n); rendre();
+  if (brut < .2) { mesure.push(brut); if (mesure.length > 90) { const m = mesure.sort((a, b) => a - b)[60]; mesure = []; if (m > .023 && qualite > .56) { qualite *= .84; calibrer(); } } } // téléphone lent : on allège l'image
+}
+demarrerGL(); dimensionner(); addEventListener('resize', dimensionner);
+{ // simulation pour les tests
+  const n = +Q.get('lan') || (Q.has('mot') ? COMBIEN : 0); for (let i = 0; i < n; i++) { const a = i * 2.4, l = naitre(B.cx + Math.cos(a) * B.hx * (.25 + i * .09), B.cy + Math.sin(a) * B.hy * (.2 + i * .09)); l.g = 1; l.tenue = false; }
+  const d = +Q.get('t') || 0; for (let t = 0; t < d; t += 1 / 60) { vivre(1 / 60); if (flot && d - t < 3) propager(2); else gouttes.length = 0; }
+}
+if (!Q.has('t')) setTimeout(() => { if (!cadeau) { aide.textContent = AIDE[0]; aide.classList.add('on'); } }, 2600);
+requestAnimationFrame(boucle);
+</script>
+</body>
+</html>
