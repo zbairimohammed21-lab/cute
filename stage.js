@@ -13,6 +13,26 @@
   const stage = document.getElementById('stage');
   let items = [], shownKey = null, revue = null, derniere = null; // revue : œuvre rouverte depuis l'archive
 
+  // iPhone, depuis l'écran d'accueil : sans ceci, les touchers n'arrivent pas à l'œuvre (constaté le 25/12/2026, à ne pas retirer).
+  // La page et l'œuvre écoutent les touchers, et un point invisible bouge 4 fois par seconde, pour que l'iPhone garde ses zones de toucher à jour.
+  (() => {
+    const rien = () => {}, ecouter = w => { for (const k of ['pointerdown', 'pointercancel', 'touchstart']) w.addEventListener(k, rien, { capture: true, passive: true }); };
+    ecouter(window);
+    let vu = null, n = 0, point = null;
+    if (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) {
+      point = document.createElement('div'); point.id = 'reveil'; point.setAttribute('aria-hidden', 'true');
+      point.style.cssText = 'position:fixed;left:12px;right:12px;bottom:calc(14px + env(safe-area-inset-bottom));height:80px;z-index:9;opacity:.01;color:transparent;font-size:14px;overflow:hidden;pointer-events:none';
+      document.body.append(point);
+    }
+    setInterval(() => {
+      try {
+        const w = document.getElementById('art')?.contentWindow, d = w?.document;
+        if (d?.body && d !== vu && w.location.href !== 'about:blank') { vu = d; ecouter(w); }
+      } catch (_) {}
+      if (point) point.textContent = String(n = (n + 1) % 1000);
+    }, 250);
+  })();
+
   function banner(text) {
     const b = document.createElement('div');
     b.id = 'preview'; b.textContent = text;
