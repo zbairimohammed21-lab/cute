@@ -11,7 +11,7 @@
   const t0 = Date.now(), atMs = AT ? new Date(AT).getTime() : null;
   const now = () => atMs ? atMs + (Date.now() - t0) : Date.now();
   const stage = document.getElementById('stage');
-  let items = [], shownKey = null;
+  let items = [], shownKey = null, revue = null, derniere = null; // revue : œuvre rouverte depuis l'archive
 
   function banner(text) {
     const b = document.createElement('div');
@@ -65,8 +65,16 @@
       } catch (_) { /* hors ligne : on garde la liste connue */ }
     }
     const it = current();
-    if (it) show(`art/${it.dir || 'live'}/${it.id}/`, it.type);
+    if (!it) return;
+    if (revue) { // elle regarde une ancienne œuvre : on ne la coupe que si une nouvelle vient de paraître
+      if (it.id === derniere) return;
+      revue = null;
+    }
+    const nouvelle = derniere && it.id !== derniere; derniere = it.id;
+    show(dossier(it), it.type);
+    if (nouvelle) window.Vitrine?.nouvelle?.();
   }
+  const dossier = it => `art/${it.dir || 'live'}/${it.id}/`;
 
   addEventListener('resize', () => { const pre = stage.querySelector('pre'); if (pre) fitAscii(pre); });
 
@@ -78,6 +86,14 @@
     return;
   }
   if (AT) banner(`SIMULATION · heure du téléphone : ${AT.replace('T', ' ')}`);
+
+  // pour archive.js : seulement les œuvres déjà parues
+  window.Vitrine = {
+    maintenant: now, dossier,
+    parues: () => items.filter(i => new Date(i.showAt).getTime() <= now()),
+    revoir(it) { revue = it.id; show(dossier(it), it.type); },
+    revenir() { revue = null; refresh(false); },
+  };
 
   refresh(true);
   setInterval(() => refresh(false), 30000);                                         // bascule pile à l'heure si la page est ouverte
