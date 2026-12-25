@@ -23,8 +23,18 @@ canvas{display:block;width:100%;height:100%;touch-action:none;user-select:none;-
   #eq i { width: 2.6px; border-radius: 9px; background: linear-gradient(#ffc2d4, #ff5f8a); transform: scaleY(.16); }
   #barre { left: 76px; right: 62px; bottom: 13px; height: 3px; border-radius: 9px; background: rgba(255, 255, 255, .22); overflow: hidden; opacity: 0; } .grand #barre { opacity: 1; } #barre i { display: block; height: 100%; background: #fff; transform-origin: 0 50%; transform: scaleX(0); }
   #pause { right: 8px; top: 50%; width: 46px; height: 46px; margin-top: -23px; padding: 11px; border: 0; background: none; color: #fff; opacity: 0; pointer-events: none; } .grand #pause { opacity: 1; pointer-events: auto; } #pause svg { display: block; width: 100%; fill: currentColor; }
+  /* la page du disque, ouverte par la vague au cœur du bord droit */
+  #page { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; background: #3d0a22; color: #fff0f3; font-family: Roboto, -apple-system, "Segoe UI", sans-serif; text-align: center; clip-path: inset(0 0 0 100%); }
+  #page > svg { width: min(74vw, 44vh, 46vh); max-width: 78%; overflow: visible; cursor: pointer; } #page h1 { margin: 26px 0 0; font-size: 34px; line-height: 1.2; } #page p { margin: 6px 0 24px; font-size: 18px; color: #f3bccb; }
+  #lire { width: 72px; height: 72px; padding: 21px; border: 0; border-radius: 50%; background: #ff8fab; color: #3d0a22; cursor: pointer; } #lire svg { display: block; width: 100%; fill: currentColor; }
+  #coeur { position: absolute; left: 0; top: 0; width: 64px; height: 128px; margin: -64px 0 0 -32px; padding: 0; border: 0; background: none; touch-action: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  #coeur svg { display: block; width: 28px; margin: auto; overflow: visible; animation: bat 1.875s ease-in-out infinite; } @keyframes bat { 0%, 30%, 100% { transform: scale(1); } 12% { transform: scale(1.2); } }
+  #coeur:focus-visible, #lire:focus-visible { outline: 3px solid #fff; outline-offset: -4px; border-radius: 40px; } #ile.cache { transform: translate(-50%, -300%) scale(.6); }
+  @media (prefers-reduced-motion: reduce) { #coeur svg { animation: none; } }
 </style></head><body>
-<div id="cadre"><canvas aria-label="Mille images"></canvas><p id="aide">Zoome où tu veux</p><div id="ile" role="button" aria-label="Chanson">
+<div id="cadre"><canvas aria-label="Mille images"></canvas><p id="aide">Zoome où tu veux</p><section id="page" aria-label="La chanson" inert><svg viewBox="0 0 300 300" aria-hidden="true"><circle cx="150" cy="150" r="142" fill="none" stroke="#6d1a3f" stroke-width="10"/><circle id="arc" cx="150" cy="150" r="142" fill="none" stroke="#ff8fab" stroke-width="10" stroke-linecap="round" pathLength="100" stroke-dasharray="0 100" transform="rotate(-90 150 150)"/><g id="disque"><circle cx="150" cy="150" r="124" fill="#1d0510"/><g fill="none" stroke="#4a1730" stroke-width="1.5"><circle cx="150" cy="150" r="110"/><circle cx="150" cy="150" r="98"/><circle cx="150" cy="150" r="86"/><circle cx="150" cy="150" r="74"/></g><circle cx="150" cy="150" r="56" fill="#ff8fab"/><path d="M150 176c-30-20-32-36-22-43 8-5 17-2 22 7 5-9 14-12 22-7 10 7 8 23-22 43z" fill="#3d0a22"/><path d="M150 32a118 118 0 0 1 84 35" fill="none" stroke="#a3627c" stroke-width="3" stroke-linecap="round" opacity=".7"/></g></svg><h1 lang="ar" dir="rtl"></h1><p lang="ar" dir="rtl"></p><button id="lire" aria-label="Lecture ou pause"><svg viewBox="0 0 24 24"><path/></svg></button></section>
+<button id="coeur" aria-label="Ouvrir la chanson"><svg viewBox="0 0 28 26"><path d="M14 24.5C3.5 17 .8 11.5 3.200 6.500 5.600 1.800 11.500 1.900 14 6.600c2.500-4.700 8.400-4.800 10.800-.1 2.400 5-.300 10.500-10.800 18z" fill="#ff8fab" stroke="#1d0510" stroke-width="2.600" stroke-linejoin="round"/></svg></button>
+<div id="ile" role="button" aria-label="Chanson">
   <svg id="poch" viewBox="0 0 50 50"><rect width="50" height="50" fill="#a11d4c"/><path d="M25 41C9 30 7 20 13 14c5-4 10-2 12 4 2-6 7-8 12-4 6 6 4 16-12 27z" fill="#ffd3df"/></svg>
   <div id="titre"><b></b><span></span></div><div id="eq"><i></i><i></i><i></i><i></i></div><div id="barre"><i></i></div>
   <button id="pause" aria-label="Lecture ou pause"><svg viewBox="0 0 24 24"><path/></svg></button>
@@ -161,13 +171,13 @@ window.essai = { PLAN, N, get etat() { return { niv: pile.length, im, ...cam, W,
 }</script><script>{
 // ---------- La chanson, de 1:27 à 2:39, en boucle calée sur le rythme, dans la Dynamic Island ----------
 const CHANSON = { titre: 'ملكة الإحساس', artiste: 'إليسا', volume: .85, debut: 1.37408, tour: 71.25589569160998 };
-const $ = q => document.querySelector(q), ile = $('#ile'), traits = [...document.querySelectorAll('#eq i')], barre = $('#barre i'), icone = $('#pause path'), sous = $('#titre span');
+const $ = q => document.querySelector(q), ile = $('#ile'), traits = [...document.querySelectorAll('#eq i')], barre = $('#barre i'), icones = document.querySelectorAll('#pause path, #lire path'), sous = $('#titre span');
 $('#titre b').textContent = CHANSON.titre;
 let ac = null, morceau = null, source = null, gain = null, oreille = null, bandes = null, t0 = 0, place = 0, arret = false, ileT = 0;
 const FIN = CHANSON.debut + CHANSON.tour, joue = () => !!source && ac.state === 'running';
 const ici = () => { if (!source) return place; const p = place + ac.currentTime - t0; return p < FIN ? p : CHANSON.debut + (p - CHANSON.debut) % CHANSON.tour; };
 const forme = (f, ms) => { ile.classList.toggle('notif', f === 'notif'); ile.classList.toggle('grand', f === 'grand'); clearTimeout(ileT); if (ms) ileT = setTimeout(forme, ms, ''); };
-const affiche = () => { const j = joue(); icone.setAttribute('d', j ? 'M6 4h4v16H6zM14 4h4v16h-4z' : 'M7 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 7 4.5z'); sous.textContent = CHANSON.artiste + (j || arret ? '' : " · touche l'écran"); };
+const affiche = () => { const j = joue(); icones.forEach(k => k.setAttribute('d', j ? 'M6 4h4v16H6zM14 4h4v16h-4z' : 'M7 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 7 4.5z')); sous.textContent = CHANSON.artiste + (j || arret ? '' : " · touche l'écran"); };
 function chanter() {
   if (!morceau || source || arret || ac.state !== 'running') return;
   source = ac.createBufferSource(); gain = ac.createGain(); oreille = ac.createAnalyser(); oreille.fftSize = 256; oreille.smoothingTimeConstant = .7; bandes = new Uint8Array(128);
@@ -186,7 +196,8 @@ const reveil = () => {
 // le navigateur n'autorise le son qu'au premier geste (quand le doigt se lève, sur Android)
 for (const k of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) addEventListener(k, reveil, true);
 document.addEventListener('visibilitychange', () => { if (ac) if (document.hidden) { ac.suspend(); blanc?.pause(); } else reveil(); });
-ile.addEventListener('click', e => { if (e.target.closest('#pause')) { if (joue()) { arret = true; taire(); blanc?.pause(); } else { arret = false; reveil(); } affiche(); forme('grand', 5000); } else forme(ile.classList.contains('grand') ? '' : 'grand', 5000); });
+const bascule = () => { if (joue()) { arret = true; taire(); blanc?.pause(); } else { arret = false; reveil(); } affiche(); };
+ile.addEventListener('click', e => { if (e.target.closest('#pause')) { bascule(); forme('grand', 5000); } else forme(ile.classList.contains('grand') ? '' : 'grand', 5000); });
 function danser() {
   const j = joue(); if (j) oreille.getByteFrequencyData(bandes);
   traits.forEach((b, i) => b.style.transform = `scaleY(${j ? Math.max(.16, Math.min(1, Math.pow(bandes[[2, 6, 14, 28][i]] / 235, 2) * 1.1)).toFixed(2) : .16})`);
@@ -198,6 +209,38 @@ function danser() {
     const r = await fetch('chanson.mp3'); if (!r.ok) return; morceau = await ac.decodeAudioData(await r.arrayBuffer()); chanter(); affiche(); danser(); setTimeout(() => { ile.classList.add('la'); forme('notif', 6000); }, 500);
   } catch (e) { console.warn('chanson indisponible', e); } // sans elle, la mosaïque marche quand même
 })();
-window.essaiSon = { get e() { return { blanc: blanc && !blanc.paused, session: navigator.audioSession?.type, joue: joue(), p: +ici().toFixed(2), forme: ile.className, sous: sous.textContent, ctx: ac.state }; }, sauter(p) { const a = arret; taire(); place = p; arret = a; chanter(); } };
+// ---------- La vague : on touche ou on tire le cœur, elle s'étale et découvre la page du disque ----------
+const cadre = $('#cadre'), page = $('#page'), coeur = $('#coeur'), arc = $('#arc'), disque = $('#disque'), calme = matchMedia('(prefers-reduced-motion: reduce)').matches;
+$('#page h1').textContent = CHANSON.titre; $('#page p').textContent = CHANSON.artiste;
+$('#lire').onclick = bascule; $('#page > svg').onclick = bascule;
+let o = 0, vo = 0, but = 0, sens = 1, tire = null, ym = .52, ymBut = .52, vu = '', avant = 0; // o : 0 = fermée, 1 = ouverte
+function ouvrir(v) { but = v; page.inert = !v; coeur.setAttribute('aria-label', v ? 'Revenir aux photos' : 'Ouvrir la chanson'); ile.classList.toggle('cache', !!v); }
+coeur.addEventListener('pointerdown', e => { tire = { x: e.clientX, y: e.clientY, o, d: 0, vx: 0, px: e.clientX, t: performance.now() }; try { coeur.setPointerCapture(e.pointerId); } catch (_) {} });
+coeur.addEventListener('pointermove', e => {
+  if (!tire) return; const b = cadre.getBoundingClientRect(), n = performance.now(), dx = tire.x - e.clientX; tire.d = Math.max(tire.d, Math.hypot(dx, e.clientY - tire.y));
+  tire.vx = tire.vx * .6 + (tire.px - e.clientX) / Math.max(8, n - tire.t) * .4; tire.px = e.clientX; tire.t = n;
+  if (tire.d > 8) { but = Math.max(0, Math.min(1, tire.o + dx / b.width * 1.05)); ymBut = Math.max(.2, Math.min(.8, (e.clientY - b.top) / b.height)); }
+});
+const lacher = e => {
+  if (!tire) return; const g = tire; tire = null; ymBut = .52; const depart = g.o > .5 ? 1 : 0;
+  if (e.type === 'pointercancel') ouvrir(depart); else if (g.d <= 8) ouvrir(1 - depart); else ouvrir(g.vx > .35 ? 1 : g.vx < -.35 ? 0 : Math.abs(but - depart) > .28 ? 1 - depart : depart);
+};
+coeur.addEventListener('pointerup', lacher); coeur.addEventListener('pointercancel', lacher);
+coeur.addEventListener('click', e => { if (e.detail === 0) ouvrir(but ? 0 : 1); }); // clavier
+function vague(m) {
+  const dt = Math.min(.032, (m - avant) / 1000 || 0); avant = m;
+  if (calme && !tire) { o = but; vo = 0; } else { vo += ((but - o) * (tire ? 420 : 130) - vo * (tire ? 36 : 21)) * dt; o += vo * dt; if (Math.abs(but - o) < .0008 && Math.abs(vo) < .004) { o = but; vo = 0; } }
+  ym += (ymBut - ym) * Math.min(1, dt * 12); if (Math.abs(vo) > .05) sens += (Math.sign(vo) - sens) * Math.min(1, dt * 14);
+  const W = cadre.clientWidth, H = cadre.clientHeight, cle = [o, ym, sens, W, H].join();
+  if (cle !== vu) {
+    vu = cle; const u = Math.max(0, Math.min(1, o)), b = W * (1 - u * u * (3 - 2 * u)), pli = Math.sin(Math.PI * u), h = 52 * (1 - u) - 52 * u + sens * pli * W * .3, v = 92 + pli * H * .42, y = ym * H, x = b - h, f = n => n.toFixed(1);
+    page.style.clipPath = `path("M${f(W + 400)} -400H${f(b)}V${f(y - v)}C${f(b)} ${f(y - v * .52)} ${f(x)} ${f(y - v * .5)} ${f(x)} ${f(y)}C${f(x)} ${f(y + v * .5)} ${f(b)} ${f(y + v * .52)} ${f(b)} ${f(y + v)}V${f(H + 400)}H${f(W + 400)}Z")`;
+    coeur.style.transform = `translate(${f(Math.max(24, Math.min(W - 24, x + 28 - 56 * u)))}px, ${f(y)}px)`;
+  }
+  if (o > .01) { const p = ici(); arc.setAttribute('stroke-dasharray', `${(p / FIN * 100).toFixed(2)} 100`); if (!calme) disque.setAttribute('transform', `rotate(${(p * 40 % 360).toFixed(2)} 150 150)`); }
+  requestAnimationFrame(vague);
+}
+requestAnimationFrame(vague);
+window.essaiSon = { get v() { return { o: +o.toFixed(3), but, inert: page.inert, coeur: coeur.style.transform, ile: ile.className }; }, get e() { return { blanc: blanc && !blanc.paused, session: navigator.audioSession?.type, joue: joue(), p: +ici().toFixed(2), forme: ile.className, sous: sous.textContent, ctx: ac.state }; }, sauter(p) { const a = arret; taire(); place = p; arret = a; chanter(); } };
 }</script>
 </body></html>
