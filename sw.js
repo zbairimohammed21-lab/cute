@@ -1,4 +1,4 @@
-const CACHE = 'cute-v10';
+const CACHE = 'cute-v11';
 const FILES = ['./', 'index.html', 'fleurs.html', 'stage.js', 'push.js', 'wallpaper.js', 'archive.js', 'moment.js', 'moment.json', 'app.js', 'manifest.webmanifest', 'icon.svg', 'art/live/index.json'];
 
 self.addEventListener('install', e => {
