@@ -12,6 +12,7 @@
   #retour { position: fixed; top: calc(12px + env(safe-area-inset-top)); left: 12px; z-index: 11; width: 40px; height: 40px; padding: 9px; border-radius: 50%; border: 1px solid rgba(255,255,255,.2); background: rgba(14,14,18,.6); color: #fff; cursor: pointer; }
   #retour[hidden] { display: none; }
   #liste { position: fixed; inset: 0; z-index: 20; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; background: #2a0819; color: #fff0f4; padding: 0 16px calc(36px + env(safe-area-inset-bottom)); transform: translateY(100%); visibility: hidden; transition: transform .42s cubic-bezier(.2, .8, .2, 1), visibility 0s .42s; }
+  #liste[hidden] { display: none; } #liste:not(.la) { pointer-events: none; }
   #liste.la { transform: none; visibility: visible; transition: transform .42s cubic-bezier(.2, .8, .2, 1), visibility 0s; }
   #liste header { position: sticky; top: 0; z-index: 1; padding: calc(14px + env(safe-area-inset-top)) 0 12px; background: #2a0819; display: flex; align-items: center; justify-content: space-between; gap: 12px; max-width: 760px; margin: 0 auto 6px; } #liste h1 { margin: 0; font-size: 28px; line-height: 1.15; font-weight: 700; }
   #fermer { flex: none; width: 44px; height: 44px; padding: 12px; border: 0; border-radius: 50%; background: #4d1631; color: #fff; cursor: pointer; }
@@ -25,7 +26,7 @@
   const el = (tag, attrs, html = '') => { const n = document.createElement(tag); for (const k in attrs) n.setAttribute(k, attrs[k]); n.innerHTML = html; return n; };
   const btn = el('button', { id: 'arch', 'aria-label': 'Toutes tes surprises' }, '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="2"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2"/></svg>');
   const retour = el('button', { id: 'retour', 'aria-label': 'Retour à la liste', hidden: '' }, '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>');
-  const liste = el('section', { id: 'liste', 'aria-label': 'Toutes tes surprises', inert: '' }, '<header><h1>Toutes tes surprises</h1><button id="fermer" aria-label="Fermer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19"/></svg></button></header><div id="cartes"></div>');
+  const liste = el('section', { id: 'liste', 'aria-label': 'Toutes tes surprises', inert: '', hidden: '' }, '<header><h1>Toutes tes surprises</h1><button id="fermer" aria-label="Fermer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19"/></svg></button></header><div id="cartes"></div>');
   document.body.append(btn, retour, liste);
   const cartes = liste.querySelector('#cartes');
 
@@ -48,10 +49,12 @@
   }
 
   // 0 = œuvre du jour, 1 = liste, 2 = œuvre revue ; chaque étape est une entrée de l'historique
-  let etape = 0;
+  let etape = 0, range = 0;
   function poser(n, id) {
     etape = n; const it = n === 2 && V.parues().find(x => x.id === id);
     if (n === 1) remplir();
+    // fermée, la liste est retirée de la page : sinon certains téléphones lui donnent encore les touchers destinés à l'œuvre
+    clearTimeout(range); if (n === 1) { liste.hidden = false; liste.offsetHeight; } else range = setTimeout(() => { liste.hidden = true; }, 450);
     liste.classList.toggle('la', n === 1); liste.inert = n !== 1; retour.hidden = n !== 2; btn.style.display = n === 2 ? 'none' : '';
     if (it) V.revoir(it); else if (n === 0) V.revenir();
   }
@@ -59,7 +62,7 @@
   const aller = n => { if (etape > n) history.go(n - etape); };
   addEventListener('popstate', e => poser(e.state?.arch || 0, e.state?.id));
   if (history.state?.arch) history.replaceState(null, ''); // page rechargée : on repart de l'œuvre du jour
-  btn.addEventListener('click', e => { e.stopPropagation(); if (etape) return; liste.scrollTop = 0; history.pushState({ arch: 1 }, ''); poser(1); });
+  btn.addEventListener('click', e => { e.stopPropagation(); if (etape) return; history.pushState({ arch: 1 }, ''); poser(1); liste.scrollTop = 0; });
   retour.addEventListener('click', () => aller(1));
   liste.querySelector('#fermer').addEventListener('click', () => aller(0));
   addEventListener('keydown', e => { if (e.key === 'Escape' && etape) aller(etape - 1); });
