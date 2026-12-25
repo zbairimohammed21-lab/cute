@@ -260,7 +260,8 @@ function music(t, dt) {
 }
 
 // ===== écran =====
-let started = false, side = 1, L = 1, S = 1, land = true, T = 0, last = performance.now();
+const ATTENTE = 6;                               // secondes de « tourne ton téléphone » avant de commencer seule
+let attente = 0, started = false, side = 1, L = 1, S = 1, land = true, T = 0, last = performance.now();
 function layout() {
   const w = innerWidth, hh = innerHeight; land = w > hh; L = Math.max(w, hh); S = Math.min(w, hh);
   scene.style.setProperty('--u', clamp(S / 412, .8, 1.5));
@@ -506,7 +507,7 @@ function paint(t) {
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = clamp((now - last) / 1000, 0, .06); last = now;
-  if (started) T += dt;
+  if (started) T += dt; else if ((attente += dt) > ATTENTE) start();   // rien ne vient (rotation verrouillée, capteurs refusés) : on commence quand même
   for (const g of gusts) { g.f *= Math.exp(-dt * 1.3); g.x += g.d * 130 * dt; }
   const q = Math.exp(-dt * .55); tiltX *= q; tiltY *= q;
   cam = view(T, L / S); daytime(T); music(T, dt); paint(T); particles(T, dt);
@@ -515,10 +516,10 @@ function frame(now) {
 // ===== capteurs =====
 let since = 0;
 addEventListener('deviceorientation', e => {   // téléphone couché alors que l'écran est verrouillé en portrait
-  if (started || e.gamma === null) return;
+  if (land || e.gamma === null) return;
   if (!(Math.abs(e.gamma) > 50 && (Math.abs(e.beta) < 45 || Math.abs(e.beta) > 135))) { since = 0; return; }
   const n = performance.now(); since = since || n;
-  if (n - since > 350) { side = (e.gamma < 0) === (Math.abs(e.beta) < 90) ? 1 : -1; layout(); start(); }
+  if (n - since > 350) { const s = (e.gamma < 0) === (Math.abs(e.beta) < 90) ? 1 : -1; if (s !== side) { side = s; layout(); } start(); }   // couché après coup : on remet dans le bon sens
 });
 addEventListener('devicemotion', e => {        // petits mouvements de la main : la colline a de la profondeur
   const r = e.rotationRate; if (!started || !r || r.beta === null) return;
