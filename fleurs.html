@@ -41,5 +41,6 @@
 <script src="push.js"></script>
 <script src="wallpaper.js"></script>
 <script src="archive.js"></script>
+<script>if (/iPhone/.test(navigator.userAgent)) document.body.append(Object.assign(document.createElement('script'), { src: 'sonde.js' })); // diagnostic provisoire, iPhone seulement</script>
 </body>
 </html>
