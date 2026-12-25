@@ -46,6 +46,7 @@ Talks to the GitHub API with a fine-grained token (repo cute, Contents + Actions
 
 ## Her site extras
 - `wallpaper.js`: small button under 🔔 on `fleurs.html`, saves the current piece as a PNG at the phone's screen size (composites the piece's visible canvases; a piece can define `window.wallpaper = (W, H) => canvas`). Share sheet on Android, download otherwise.
+- `archive.js`: small grid button under the wallpaper one, opens « Toutes tes surprises » (pieces whose `showAt` has passed, never upcoming ones; data from `window.Vitrine` in `stage.js`). Uses browser history (phone back button: old piece → list → current piece); a new piece coming out closes it. Card image = `vignette.jpg` (480×800, put one in each piece folder before queueing), else `photo.jpg`, else a heart.
 - `moment.js` (pieces: `<script src="../../../moment.js">`, `Moment.get()` → phase, sunrise/sunset, sky from Open-Meteo, temp, today's important date, `is('anniv')`). Test params on the piece or fleurs URL: `?phase=nuit&sky=neige&day=Anniversaire&at=…`. `tools/template.html` shows an example.
 - Owner alerts: `push/owner.mjs` in the 07:00 UTC run (no piece in the next 3 days, important-date reminders). Uses `node tools/art.mjs upcoming`.
 - Locally open `/admin/index.html` (the preview server has no directory index).
