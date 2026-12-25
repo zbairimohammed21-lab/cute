@@ -1,5 +1,5 @@
-const CACHE = 'cute-v8';
-const FILES = ['./', 'index.html', 'fleurs.html', 'stage.js', 'push.js', 'wallpaper.js', 'archive.js', 'moment.js', 'moment.json', 'app.js', 'manifest.webmanifest', 'icon.svg', 'art/live/index.json'];
+const CACHE = 'cute-v9';
+const FILES = ['./', 'index.html', 'fleurs.html', 'stage.js', 'push.js', 'wallpaper.js', 'moment.js', 'moment.json', 'app.js', 'manifest.webmanifest', 'icon.svg', 'art/live/index.json'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)));
