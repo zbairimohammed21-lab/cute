@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><title>Mille images</title>
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}
+html,body{height:100%;margin:0;overflow:hidden;background:var(--fond,#070d2e);overscroll-behavior:none}
+body{display:grid;place-items:center}
+#cadre{position:relative;height:100%;width:min(100%,60vh);overflow:hidden}
+canvas{display:block;width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:grab;outline:none}
+#aide{position:absolute;left:50%;bottom:max(34px,env(safe-area-inset-bottom));transform:translateX(-50%);width:max-content;max-width:calc(100% - 32px);margin:0;padding:11px 18px;border-radius:22px;background:rgba(12,10,24,.72);color:#fff;font:500 16px/1.35 system-ui,sans-serif;text-align:center;pointer-events:none;transition:opacity .7s}
+#aide.parti{opacity:0}
+@media(prefers-reduced-motion:reduce){#aide{transition:none}}
+:root{--fond:#14110f}
+  /* l'île : notification, puis petite pastille ; on la touche pour voir la chanson et la mettre en pause */
+  #ile { position: absolute; left: 50%; top: 9px; width: 112px; height: 32px; transform: translate(-50%, -300%) scale(.6); border-radius: 32px; background: #000; color: #fff; overflow: hidden; cursor: pointer; font-family: Roboto, -apple-system, "Segoe UI", sans-serif; box-shadow: 0 4px 18px rgba(0, 0, 0, .45); transition: all .55s cubic-bezier(.3, 1.3, .45, 1); touch-action: manipulation; }
+  #ile.la { transform: translate(-50%, 0); } #ile.notif { width: 260px; height: 52px; } #ile.grand { width: 300px; height: 76px; }
+  #ile > * { position: absolute; transition: all .45s cubic-bezier(.3, 1.2, .45, 1); }
+  #poch { left: 6px; top: 5px; width: 22px; height: 22px; border-radius: 6px; } .notif #poch { left: 9px; top: 9px; width: 34px; height: 34px; } .grand #poch { left: 13px; top: 13px; width: 50px; height: 50px; }
+  #titre { left: 54px; top: 8px; right: 44px; opacity: 0; white-space: nowrap; line-height: 1.3; } .grand #titre { left: 76px; top: 12px; right: 60px; } .notif #titre, .grand #titre { opacity: 1; }
+  #titre b, #titre span { display: block; overflow: hidden; text-overflow: ellipsis; } #titre b { font-size: 14px; font-weight: 600; } #titre span { font-size: 12px; color: rgba(255, 255, 255, .66); }
+  #eq { right: 12px; top: 50%; width: 19px; height: 16px; margin-top: -8px; display: flex; justify-content: space-between; } .notif #eq { right: 17px; } .grand #eq { opacity: 0; }
+  #eq i { width: 2.6px; border-radius: 9px; background: linear-gradient(#ffc2d4, #ff5f8a); transform: scaleY(.16); }
+  #barre { left: 76px; right: 62px; bottom: 13px; height: 3px; border-radius: 9px; background: rgba(255, 255, 255, .22); overflow: hidden; opacity: 0; } .grand #barre { opacity: 1; } #barre i { display: block; height: 100%; background: #fff; transform-origin: 0 50%; transform: scaleX(0); }
+  #pause { right: 8px; top: 50%; width: 46px; height: 46px; margin-top: -23px; padding: 11px; border: 0; background: none; color: #fff; opacity: 0; pointer-events: none; } .grand #pause { opacity: 1; pointer-events: auto; } #pause svg { display: block; width: 100%; fill: currentColor; }
+</style></head><body>
+<div id="cadre"><canvas aria-label="Mille images"></canvas><p id="aide">Zoome où tu veux</p><div id="ile" role="button" aria-label="Chanson">
+  <svg id="poch" viewBox="0 0 50 50"><rect width="50" height="50" fill="#a11d4c"/><path d="M25 41C9 30 7 20 13 14c5-4 10-2 12 4 2-6 7-8 12-4 6 6 4 16-12 27z" fill="#ffd3df"/></svg>
+  <div id="titre"><b></b><span></span></div><div id="eq"><i></i><i></i><i></i><i></i></div><div id="barre"><i></i></div>
+  <button id="pause" aria-label="Lecture ou pause"><svg viewBox="0 0 24 24"><path/></svg></button>
+</div></div>
+<script>const PHOTOS = [1, 2, 3, 4, 5, 6].map(n => ({ img: `photo${n}.jpg` })); // la photo 4 est celle du départ</script>
+<script>{
+// ---------- Outils de dessin ----------
+const TAU = Math.PI * 2;
+function alea(g) { return () => { g |= 0; g = g + 0x6D2B79F5 | 0; let t = Math.imul(g ^ g >>> 15, 1 | g); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const lin = (c, x0, y0, x1, y1, s) => { const g = c.createLinearGradient(x0, y0, x1, y1); s.forEach(([o, k]) => g.addColorStop(o, k)); return g; };
+const rad = (c, x, y, r, s, x2 = x, y2 = y) => { const g = c.createRadialGradient(x2, y2, 0, x, y, r); s.forEach(([o, k]) => g.addColorStop(o, k)); return g; };
+const poly = (c, p, f) => { c.fillStyle = f; c.beginPath(); p.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y)); c.closePath(); c.fill(); };
+const disque = (c, x, y, r, f) => { c.fillStyle = f; c.beginPath(); c.arc(x, y, r, 0, TAU); c.fill(); };
+const boite = (c, x, y, w, h, f) => { c.fillStyle = f; c.fillRect(x, y, w, h); };
+const arche = (c, x, y, w, h) => { // x = centre, y = bas
+  const r = w / 2; c.beginPath(); c.moveTo(x - r, y); c.lineTo(x - r, y - h + r); c.arc(x, y - h + r, r, Math.PI, 0); c.lineTo(x + r, y); c.closePath();
+};
+// Garde un dessin fixe et lourd en images toutes prêtes : une générale, puis de plus fines autour du détail où l'on plonge
+function garder(dessin, zones) { // zones : [x, y, largeur, hauteur, pixels par unité], de la plus large à la plus fine
+  const pretes = [];
+  const faire = i => { if (i >= zones.length) return; const [x, y, w, h, e] = zones[i], k = document.createElement('canvas'); k.width = w * e; k.height = h * e; const g = k.getContext('2d'); g.setTransform(e, 0, 0, e, -x * e, -y * e); dessin(g); pretes[i] = k; setTimeout(faire, 60, i + 1); };
+  setTimeout(faire, 0, 0);
+  return c => {
+    const m = c.getTransform(), a = -m.e / m.a, b = -m.f / m.a, A = a + c.canvas.width / m.a, B = b + c.canvas.height / m.a;
+    let n = -1; zones.forEach(([x, y, w, h], i) => { if (pretes[i] && (!i || (zones[n < 0 ? 0 : n][4] < m.a && a >= x && b >= y && A <= x + w && B <= y + h))) n = i; });
+    if (n < 0) return dessin(c); const [x, y, w, h] = zones[n]; c.drawImage(pretes[n], x, y, w, h);
+  };
+}
+const BX = -800, BW = 2600, BY = -450, BH = 2900; // chaque image déborde de son cadre 1000 x 2000
+
+// ---------- Gestes : pincer, glisser, garder appuyé, molette, double tap pour ressortir ----------
+function gestes(cv, api) {
+  const D = new Map(); let ecart = 0, mx = 0, my = 0, tenu = 0, bouge = 0, vit = 0, dernier = 0, sens = 1, px = 0, py = 0;
+  const pos = e => { const b = cv.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
+  const deux = () => { const [a, b] = [...D.values()]; return [Math.hypot(a[0] - b[0], a[1] - b[1]), (a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; };
+  cv.addEventListener('pointerdown', e => {
+    try { cv.setPointerCapture(e.pointerId); } catch (_) {}
+    const p = pos(e); D.set(e.pointerId, p); bouge = 0; vit = 0;
+    if (D.size === 1) { [px, py] = p; const n = performance.now(); sens = n - dernier < 320 ? -1 : 1; dernier = n; tenu = n; } else { tenu = 0; [ecart, mx, my] = deux(); }
+  });
+  cv.addEventListener('pointermove', e => {
+    const a = D.get(e.pointerId); if (!a) return; const p = pos(e); D.set(e.pointerId, p);
+    if (D.size === 1) {
+      bouge += Math.hypot(p[0] - a[0], p[1] - a[1]); [px, py] = p;
+      if (bouge > 9 && !(tenu && performance.now() - tenu > 300)) { tenu = 0; api.glisser(p[0] - a[0], p[1] - a[1]); }
+    } else if (D.size === 2) { const [d, x, y] = deux(); api.glisser(x - mx, y - my); if (ecart > 0) { const f = Math.pow(d / ecart, 1.35); api.zoomer(f, x, y); vit = vit * .7 + Math.log(f) * 60 * .3; } ecart = d; mx = x; my = y; px = x; py = y; api.vu(); }
+  });
+  const fin = e => { D.delete(e.pointerId); tenu = 0; };
+  cv.addEventListener('pointerup', fin); cv.addEventListener('pointercancel', fin); cv.addEventListener('contextmenu', e => e.preventDefault());
+  cv.addEventListener('wheel', e => { e.preventDefault(); const p = pos(e); [px, py] = p; vit = Math.max(-3, Math.min(3, vit - Math.max(-60, Math.min(60, e.deltaY)) * .012)); api.vu(); }, { passive: false });
+  cv.tabIndex = 0; cv.addEventListener('keydown', e => { const s = { ArrowUp: 1, '+': 1, ArrowDown: -1, '-': -1 }[e.key]; if (s) { e.preventDefault(); const b = cv.getBoundingClientRect(); px = b.width / 2; py = b.height / 2; vit = s * 1.6; api.vu(); } });
+  return dt => {
+    if (tenu && performance.now() - tenu > 230) { vit += (sens * 1.15 - vit) * Math.min(1, dt * 3); api.vu(); }
+    else if (D.size < 2) vit *= Math.exp(-dt * 2.6);
+    if (D.size < 2 && Math.abs(vit) > .004) api.zoomer(Math.exp(vit * dt), px, py);
+  };
+}
+// ---------- Mosaïque sans fin : chaque photo est faite de centaines de vos autres photos ----------
+const charger = u => new Promise(r => { const i = new Image(); i.onload = () => r(i); i.src = u; });
+(async () => {
+const IM = await Promise.all(PHOTOS.map(o => charger(o.img)));
+const SC = IM.map(i => ({ draw: g => { g.imageSmoothingQuality = 'high'; g.drawImage(i, 0, 0, 1000, 2000); }, portail: { voile: '#000', chemin: g => g.beginPath() } })), N = 40, cv = document.querySelector('canvas'), c = cv.getContext('2d', { alpha: false }), aide = document.getElementById('aide');
+const IMG = SC.map(s => {
+  const k = document.createElement('canvas'); k.width = 1200; k.height = 2400; const g = k.getContext('2d'); g.scale(1.2, 1.2); s.draw(g, 1);
+  const p = s.portail; g.save(); p.chemin(g); g.clip(); g.fillStyle = p.voile; g.fillRect(0, 0, 1000, 2000); g.restore(); s.dessus && s.dessus(g, 1);
+  const m = document.createElement('canvas'); m.width = m.height = N; const h = m.getContext('2d'); h.imageSmoothingQuality = 'high';
+  let a = k, w = 1200, e = 2400; while (w > N * 2) { const b = document.createElement('canvas'); b.width = w >> 1; b.height = e >> 1; b.getContext('2d').drawImage(a, 0, 0, b.width, b.height); a = b; w >>= 1; e >>= 1; }
+  h.drawImage(a, 0, 0, N, N); const d = h.getImageData(0, 0, N, N).data;
+  const mip = [k]; for (let q = 0; q < 4; q++) { const b = document.createElement('canvas'), o = mip[q]; b.width = o.width / 2 | 0; b.height = o.height / 2 | 0; b.getContext('2d').drawImage(o, 0, 0, b.width, b.height); mip.push(b); }
+  const moy = [0, 1, 2].map(q => { let t = 0; for (let i = q; i < d.length; i += 4) t += d[i]; return t / N / N; });
+  return { mip, d, moy };
+});
+const TW = 1000 / N, TH = 2000 / N;
+// Répartition : une photo n'est jamais voisine d'elle-même, même en diagonale, et si possible pas à deux cases non plus
+const PLAN = SC.map((_, im) => {
+  const r = alea(im * 31 + 5), g = [], v = (i, j) => (i < 0 || j < 0 || i >= N ? -1 : g[j * N + i]);
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const non = [v(i - 1, j), v(i, j - 1), v(i - 1, j - 1), v(i + 1, j - 1)], loin = [v(i - 2, j), v(i, j - 2)];
+    const ok = SC.map((_, k) => k).filter(k => k !== im && !non.includes(k)), mieux = ok.filter(k => !loin.includes(k)), l = mieux.length ? mieux : ok;
+    g.push(l[r() * l.length | 0]);
+  }
+  return g;
+});
+const choix = (im, i, j) => PLAN[im][j * N + i];
+// Teinte de chaque case, corrigée de la couleur de la petite photo : une photo sombre ne fait plus une case sombre
+const VOILE = .72, TON = PLAN.map((g, im) => g.map((k, n) => `rgb(${[0, 1, 2].map(q => { const v = IMG[im].d[n * 4 + q]; return Math.max(0, Math.min(255, Math.round(v + (v - IMG[k].moy[q]) * (1 - VOILE) / VOILE))); })})`));
+let W = 1, H = 1, R = 1, pile = [], im = 3, cam = { x: 500, y: 1000, z: 0 };
+const mini = () => Math.max(W / 1000, H / 2000), dedans = (x, y, z) => { const a = W / 2 / z - 1, b = H / 2 / z - 1; return x - a >= 0 && x + a <= 1000 && y - b >= 0 && y + b <= 2000; };
+function ranger() {
+  for (let k = 0; k < 4; k++) { const i = Math.floor(cam.x / TW), j = Math.floor(cam.y / TH), x = (cam.x - i * TW) * N, y = (cam.y - j * TH) * N, z = cam.z / N; if (i < 0 || j < 0 || i >= N || j >= N || !dedans(x, y, z)) break; pile.push([im, i, j]); im = choix(im, i, j); cam = { x, y, z }; }
+  while (pile.length && !dedans(cam.x, cam.y, cam.z)) { const [o, i, j] = pile.pop(); im = o; cam = { x: i * TW + cam.x / N, y: j * TH + cam.y / N, z: cam.z * N }; }
+  if (!pile.length) { cam.z = Math.max(cam.z, mini()); const a = W / 2 / cam.z, b = H / 2 / cam.z; cam.x = Math.min(1000 - a, Math.max(a, cam.x)); cam.y = Math.min(2000 - b, Math.max(b, cam.y)); }
+}
+const api = {
+  vu() { aide.classList.add('parti'); },
+  glisser(dx, dy) { cam.x -= dx / cam.z; cam.y -= dy / cam.z; ranger(); },
+  zoomer(f, x, y) {
+    const X = cam.x + (x - W / 2) / cam.z, Y = cam.y + (y - H / 2) / cam.z; cam.z *= f; cam.x = X - (x - W / 2) / cam.z; cam.y = Y - (y - H / 2) / cam.z;
+    if (f > 1 && TH * cam.z > H * .3) { const i = Math.floor(X / TW), j = Math.floor(Y / TH), k = 1 - Math.pow(f, -2.2); cam.x += ((i + .5) * TW - cam.x) * k; cam.y += ((j + .5) * TH - cam.y) * k; } // se centre sur la vignette visée
+    ranger();
+  }
+};
+const lisse = (a, b, x) => { x = Math.max(0, Math.min(1, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
+function image(n, x, y, w, h) { let k = 0; while (k < 4 && IMG[n].mip[k + 1].width >= w) k++; c.drawImage(IMG[n].mip[k], x, y, w, h); }
+const LOIN = []; // chaque mosaïque vue de loin, préparée d'avance : départ et plongée restent fluides
+function preparer(n) {
+  if (n >= SC.length) return; const k = document.createElement('canvas'); k.width = 1200; k.height = 2400; const g = k.getContext('2d'); g.imageSmoothingQuality = 'high';
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const o = IMG[choix(n, i, j)].mip[4]; g.globalAlpha = 1; g.drawImage(o, i * 30, j * 60, 30, 60); g.globalAlpha = VOILE; g.fillStyle = TON[n][j * N + i]; g.fillRect(i * 30, j * 60, 30, 60); }
+  g.globalAlpha = .74; g.drawImage(IMG[n].mip[0], 0, 0); LOIN[n] = k; cle = ''; setTimeout(preparer, 40, n + 1);
+}
+setTimeout(preparer, 0, 0);
+function peindre(n, x, y, z) {
+  if (LOIN[n] && TH * z < cv.height * .036) { c.drawImage(LOIN[n], x, y, 1000 * z, 2000 * z); return; } // x,y = coin à l'écran en px réels, z = échelle
+  const w = TW * z, h = TH * z, teinte = VOILE * (1 - lisse(cv.height * .035, cv.height * .26, h)), i0 = Math.max(0, Math.floor(-x / w)), i1 = Math.min(N - 1, Math.floor((cv.width - x) / w)), j0 = Math.max(0, Math.floor(-y / h)), j1 = Math.min(N - 1, Math.floor((cv.height - y) / h));
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+    const a = Math.round(x + i * w), b = Math.round(y + j * h), e = Math.round(x + (i + 1) * w) - a, f = Math.round(y + (j + 1) * h) - b, q = choix(n, i, j);
+    image(q, a, b, e, f);
+    const v = lisse(cv.height * .32, cv.height * .8, h); if (v > 0) { c.save(); c.beginPath(); c.rect(a, b, e, f); c.clip(); c.globalAlpha = v; peindre(q, a, b, z / N); c.restore(); }
+    if (teinte > 0) { c.globalAlpha = teinte; c.fillStyle = TON[n][j * N + i]; c.fillRect(a, b, e, f); c.globalAlpha = 1; }
+  }
+  // petit espace entre les photos, comme dans un album ; il disparaît de loin et quand une photo remplit l'écran
+  const e = w * .035 * lisse(cv.height * .05, cv.height * .14, h) * (1 - lisse(cv.height * .5, cv.height * .95, h));
+  if (e > .4) { c.fillStyle = '#f6efe4'; const x0 = Math.max(0, x), y0 = Math.max(0, y), x1 = Math.min(cv.width, x + w * N), y1 = Math.min(cv.height, y + h * N); for (let i = i0; i <= i1 + 1; i++) c.fillRect(x + i * w - e / 2, y0, e, y1 - y0); for (let j = j0; j <= j1 + 1; j++) c.fillRect(x0, y + j * h - e / 2, x1 - x0, e); }
+  const net = 1 - lisse(cv.height * .035, cv.height * .15, h); if (net > 0) { const g = c.globalAlpha; c.globalAlpha = g * .74 * net; image(n, x, y, 1000 * z, 2000 * z); c.globalAlpha = g; } // garde la grande image lisible de loin
+}
+function rendre() { c.globalAlpha = 1; const z = cam.z * R; peindre(im, cv.width / 2 - cam.x * z, cv.height / 2 - cam.y * z, z); }
+function taille() { const k = cam.z / mini(); W = cv.clientWidth; H = cv.clientHeight; R = Math.min(2, devicePixelRatio || 1); cv.width = W * R; cv.height = H * R; cam.z = Math.max(1, k || 1) * mini(); ranger(); cle = ''; }
+let av = 0, cle = '';
+const tic = gestes(cv, api), ro = new ResizeObserver(taille); ro.observe(cv); taille();
+const boucle = m => { tic(Math.min(.05, (m - av) / 1000)); av = m; const k = [im, cam.x, cam.y, cam.z, cv.width, cv.height].join(); if (k !== cle) { cle = k; rendre(); } requestAnimationFrame(boucle); }; requestAnimationFrame(boucle);
+window.essai = { PLAN, N, get etat() { return { niv: pile.length, im, ...cam, W, H }; }, api, rendre, aller() {} };
+
+})();
+}</script><script>{
+// ---------- La chanson, de 1:27 à 2:39, en boucle calée sur le rythme, dans la Dynamic Island ----------
+const CHANSON = { titre: 'ملكة الإحساس', artiste: 'إليسا', volume: .85, debut: 1.37408, tour: 71.25589569160998 };
+const $ = q => document.querySelector(q), ile = $('#ile'), traits = [...document.querySelectorAll('#eq i')], barre = $('#barre i'), icone = $('#pause path'), sous = $('#titre span');
+$('#titre b').textContent = CHANSON.titre;
+let ac = null, morceau = null, source = null, gain = null, oreille = null, bandes = null, t0 = 0, place = 0, arret = false, ileT = 0;
+const FIN = CHANSON.debut + CHANSON.tour, joue = () => !!source && ac.state === 'running';
+const ici = () => { if (!source) return place; const p = place + ac.currentTime - t0; return p < FIN ? p : CHANSON.debut + (p - CHANSON.debut) % CHANSON.tour; };
+const forme = (f, ms) => { ile.classList.toggle('notif', f === 'notif'); ile.classList.toggle('grand', f === 'grand'); clearTimeout(ileT); if (ms) ileT = setTimeout(forme, ms, ''); };
+const affiche = () => { const j = joue(); icone.setAttribute('d', j ? 'M6 4h4v16H6zM14 4h4v16h-4z' : 'M7 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 7 4.5z'); sous.textContent = CHANSON.artiste + (j || arret ? '' : " · touche l'écran"); };
+function chanter() {
+  if (!morceau || source || arret || ac.state !== 'running') return;
+  source = ac.createBufferSource(); gain = ac.createGain(); oreille = ac.createAnalyser(); oreille.fftSize = 256; oreille.smoothingTimeConstant = .7; bandes = new Uint8Array(128);
+  source.buffer = morceau; source.loop = true; source.loopStart = CHANSON.debut; source.loopEnd = FIN;
+  gain.gain.setValueAtTime(0, ac.currentTime); gain.gain.linearRampToValueAtTime(CHANSON.volume, ac.currentTime + .2); source.connect(gain).connect(oreille).connect(ac.destination); source.start(0, place); t0 = ac.currentTime; affiche();
+}
+function taire() { if (!source) return; place = ici(); gain.gain.setTargetAtTime(0, ac.currentTime, .04); source.stop(ac.currentTime + .25); source = null; affiche(); }
+const reveil = () => { if (ac && !document.hidden) ac.resume().then(chanter, () => {}); };
+// le navigateur n'autorise le son qu'au premier geste (quand le doigt se lève, sur Android)
+for (const k of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) addEventListener(k, reveil, true);
+document.addEventListener('visibilitychange', () => { if (ac) document.hidden ? ac.suspend() : reveil(); });
+ile.addEventListener('click', e => { if (e.target.closest('#pause')) { if (joue()) { arret = true; taire(); } else { arret = false; reveil(); } affiche(); forme('grand', 5000); } else forme(ile.classList.contains('grand') ? '' : 'grand', 5000); });
+function danser() {
+  const j = joue(); if (j) oreille.getByteFrequencyData(bandes);
+  traits.forEach((b, i) => b.style.transform = `scaleY(${j ? Math.max(.16, Math.min(1, Math.pow(bandes[[2, 6, 14, 28][i]] / 235, 2) * 1.1)).toFixed(2) : .16})`);
+  if (ile.classList.contains('grand')) barre.style.transform = `scaleX(${(ici() / FIN).toFixed(3)})`; requestAnimationFrame(danser);
+}
+(async () => {
+  try {
+    ac = new AudioContext(); ac.addEventListener('statechange', () => { chanter(); affiche(); });
+    const r = await fetch('chanson.mp3'); if (!r.ok) return; morceau = await ac.decodeAudioData(await r.arrayBuffer()); chanter(); affiche(); danser(); setTimeout(() => { ile.classList.add('la'); forme('notif', 6000); }, 500);
+  } catch (e) { console.warn('chanson indisponible', e); } // sans elle, la mosaïque marche quand même
+})();
+window.essaiSon = { get e() { return { joue: joue(), p: +ici().toFixed(2), forme: ile.className, sous: sous.textContent, ctx: ac.state }; }, sauter(p) { const a = arret; taire(); place = p; arret = a; chanter(); } };
+}</script>
+</body></html>
