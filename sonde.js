@@ -17,8 +17,8 @@
     const f = document.getElementById('art'); let etat = 'pas de cadre', piece = '';
     try {
       const w = f && f.contentWindow, d = w && w.document;
-      if (d && d.body && w.location.href !== 'about:blank') { if (d !== vu) { vu = d; suivre(w, 'oeuvre'); } etat = d.body.classList.contains('on') ? 'démarrée' : 'en attente'; piece = f.src.split('/').slice(-2)[0].slice(0, 14); }
+      if (d && d.body && w.location.href !== 'about:blank') { if (d !== vu) { vu = d; suivre(w, 'oeuvre'); } etat = d.body.classList.contains('on') ? 'démarrée' : 'en attente (' + (w.etape || '?') + ')'; piece = f.src.split('/').slice(-2)[0].slice(0, 14); }
     } catch (e) { etat = 'inaccessible'; }
-    b.textContent = `Essai S3 · ${navigator.standalone ? 'icône' : 'Safari'} · ${document.querySelectorAll('body > button').length} boutons\nTouchers : œuvre ${n.oeuvre}, cadre ${n.cadre}, annulés ${n.annule}\nDernier : ${sur}\n${piece} ${etat} · ${cache} · sw ${navigator.serviceWorker?.controller ? 'oui' : 'non'}${err ? '\nErreur : ' + err : ''}`;
+    b.textContent = `Essai S4 · ${navigator.standalone ? 'icône' : 'Safari'} · ${document.querySelectorAll('body > button').length} boutons\nTouchers : œuvre ${n.oeuvre}, cadre ${n.cadre}, annulés ${n.annule}\nDernier : ${sur}\n${piece} ${etat} · ${cache} · sw ${navigator.serviceWorker?.controller ? 'oui' : 'non'}${err ? '\nErreur : ' + err : ''}`;
   }, 250);
 })();

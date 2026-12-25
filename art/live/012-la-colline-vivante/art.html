@@ -90,7 +90,18 @@ const qs = new URLSearchParams(location.search);
 const scene = document.getElementById('scene'), cg = document.getElementById('gl'), cf = document.getElementById('fx'), fx = cf.getContext('2d');
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, ease = u => { u = clamp(u, 0, 1); return u * u * (3 - 2 * u); }, mix = (a, b, k) => a + (b - a) * k, rnd = (a, b) => a + Math.random() * (b - a);
 
-const load = src => new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = ko; i.src = src; });
+// une image qui tarde (5 s) ou qui échoue est redemandée, sans fin : sinon l'œuvre restait figée sur « tourne ton téléphone »
+const load = src => new Promise(ok => {
+  let fini = false, n = 0;
+  const essai = () => {
+    if (fini) return;
+    const i = new Image(), t = setTimeout(suite, 5000); let passe = false;
+    function suite() { if (!passe) { passe = true; clearTimeout(t); setTimeout(essai, Math.min(4000, 300 * n)); } }
+    i.onload = () => { clearTimeout(t); if (!fini) { fini = true; ok(i); } }; i.onerror = suite;   // une réponse en retard reste bonne à prendre
+    i.src = n ? `${src}?essai=${n}` : src; n++;
+  };
+  essai();
+});
 
 // ===== l'image, en WebGL =====
 const VS = 'attribute vec2 p;varying vec2 q;void main(){q=vec2(p.x*.5+.5,.5-p.y*.5);gl_Position=vec4(p,0.,1.);}';
@@ -193,7 +204,7 @@ void main(){
   gl_FragColor = vec4(col, 1.);
 }`;
 let gl, U = {}, decor, couple, carte;
-try { [decor, couple, carte] = await Promise.all(['decor.webp', 'couple.webp', 'carte.png'].map(load)); } catch (_) { return; }
+window.etape = 'images'; [decor, couple, carte] = await Promise.all(['decor.webp', 'couple.webp', 'carte.png'].map(load)); window.etape = 'dessin';
 function initGL() {
   gl = cg.getContext('webgl', { antialias: false, alpha: false, powerPreference: 'high-performance' });
   if (!gl) return;
@@ -538,7 +549,7 @@ window.wallpaper = (W, H) => {
   return c;
 };
 
-initGL(); layout();
+initGL(); layout(); window.etape = 'prête';
 if (qs.has('skip') || qs.has('t')) start();
 requestAnimationFrame(frame);
 })();

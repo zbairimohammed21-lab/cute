@@ -1,4 +1,4 @@
-const CACHE = 'cute-v13';
+const CACHE = 'cute-v14';
 const FILES = ['./', 'index.html', 'fleurs.html', 'stage.js', 'push.js', 'wallpaper.js', 'archive.js', 'moment.js', 'moment.json', 'app.js', 'manifest.webmanifest', 'icon.svg', 'art/live/index.json'];
 
 self.addEventListener('install', e => {
@@ -14,10 +14,16 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || !e.request.url.startsWith(self.registration.scope)) return;
   // no-cache : on ignore le cache HTTP du navigateur pour toujours voir la dernière version
-  e.respondWith(fetch(e.request, { cache: 'no-cache' }).then(r => {
-    if (r.ok) { const copy = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); }
+  const reseau = fetch(e.request, { cache: 'no-cache' }).then(r => {
+    if (r.ok) { const copy = r.clone(); e.waitUntil(caches.open(CACHE).then(c => c.put(e.request, copy)).catch(() => {})); }
     return r;
-  }).catch(() => caches.match(e.request, { ignoreSearch: true })));
+  });
+  // réseau trop lent (4 s) ou coupé : la copie gardée, si elle existe ; sinon on continue d'attendre le réseau
+  const copie = () => caches.match(e.request, { ignoreSearch: true });
+  e.respondWith(new Promise((ok, ko) => {
+    const t = setTimeout(() => copie().then(c => c && ok(c), () => {}), 4000);
+    reseau.then(r => { clearTimeout(t); ok(r); }, err => { clearTimeout(t); copie().then(c => c ? ok(c) : ko(err), ko); });
+  }));
 });
 
 // ---- Notifications push ----
