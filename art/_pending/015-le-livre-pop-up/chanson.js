@@ -37,7 +37,7 @@ window.Chanson = { joue, temps: ici, tour: () => source ? Math.floor((place + ac
 (async () => {
   try {
     musique(); ac = new AudioContext({ sampleRate: 32000 }); window.Chanson.ac = ac; ac.addEventListener('statechange', () => { chanter(); affiche(); });
-    const r = await fetch('chanson.mp3'); if (!r.ok) return; morceau = await ac.decodeAudioData(await r.arrayBuffer()); chanter(); affiche(); danser(); setTimeout(() => { ile.classList.add('la'); forme('notif', 6000); }, 500);
+    for (let n = 0; !morceau; n++) try { const r = await fetch('chanson.mp3'); if (!r.ok) throw Error(r.status); morceau = await ac.decodeAudioData(await r.arrayBuffer()); } catch (e) { if (n > 7) throw e; await new Promise(z => setTimeout(z, 1500 * (n + 1))); }   // réseau coupé : on redemande chanter(); affiche(); danser(); setTimeout(() => { ile.classList.add('la'); forme('notif', 6000); }, 500);
   } catch (e) { console.warn('chanson indisponible', e); } // sans elle, le livre marche quand même
 })();
 }
