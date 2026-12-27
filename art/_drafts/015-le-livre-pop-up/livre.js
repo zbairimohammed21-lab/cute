@@ -3,7 +3,7 @@
 const qs = new URLSearchParams(location.search), cv = document.getElementById('c'), aide = document.getElementById('aide');
 const gl = cv.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance' });
 if (!gl) { document.body.style.background = '#16262c url(vignette.jpg) center/contain no-repeat'; return; }
-await Promise.race([document.fonts.load('700 80px Caveat').catch(() => {}), new Promise(r => setTimeout(r, 1500))]);   // la police n'arrête jamais le livre
+await Promise.race([Promise.all([document.fonts.load('700 80px Caveat'), document.fonts.load('700 80px Arabe', 'نتا')]).catch(() => {}), new Promise(r => setTimeout(r, 1500))]);   // la police n'arrête jamais le livre
 const clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v, mix = (a, b, k) => a + (b - a) * k, doux = u => (u = clamp(u), u * u * (3 - 2 * u));
 const P = 1.5, A = 98 * Math.PI / 180, N = SCENES.length, EP = .006;   // longueur de page, angle ouvert, nombre de scènes, épaisseur d'une page
 const add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k], mul = (a, k) => [a[0] * k, a[1] * k, a[2] * k];
@@ -83,17 +83,17 @@ SCENES.forEach((s, i) => {
   g.piece = { sol: 1, auSol: 1, x: 70, y: 1440, w: 360, h: 150, d: 0, a: 0, v: 0, e: 0, ve: 0, k: 60, onglet: 1, dessin: c => {
     pap(c, g.col, q => { q.roundRect(90, 1456, 300, 104, [10, 10, 44, 44]); }, 9); pap(c, '#fff6e6', q => { q.moveTo(205, 1494); q.lineTo(262, 1494); q.lineTo(262, 1476); q.lineTo(300, 1508); q.lineTo(262, 1540); q.lineTo(262, 1522); q.lineTo(205, 1522); q.closePath(); }, 3); } };
   s.pieces.splice(s.pieces.findIndex(p => !p.murale), 0, g.piece);
-  s.pieces.push({ clair: 1.25, x: 60, y: 0, w: 880, h: 158, d: 1345, a: 0, v: 0, e: 0, ve: 0, k: 80, dessin: c => {   // le bandeau avec le mot
-    pap(c, s.bandeau || '#e9d5b4', poly([64, -6], [170, -6], [170, -96], [64, -96], [96, -51]), 5); pap(c, s.bandeau || '#e9d5b4', poly([936, -6], [830, -6], [830, -96], [936, -96], [904, -51]), 5);
-    pap(c, '#fff6e6', rect(128, -136, 744, 130, 8), 9); c.fillStyle = s.encre || '#7c2f35'; c.textAlign = 'center'; c.textBaseline = 'middle'; let t = 84; do c.font = `700 ${t}px Caveat, cursive`; while (c.measureText(s.mot).width > 690 && (t -= 2) > 30); c.fillText(s.mot, 500, -68);
-  } });
 });
-const file = []; const couv = { ...COUVERTURE, sol: 1, x: -20, y: -8, w: 1040, h: 1536 };
-file.push(couv); SCENES.forEach(s => file.push(s.mur, s.sol, ...s.pieces));
-const enAvance = 2 + SCENES[0].pieces.length + 1; const depart = clamp(+qs.get('page') || (qs.has('skip') ? 1 : 0), 0, N);
-const pret = depart > 0 ? file.length : enAvance; for (let i = 0; i < pret; i++) decouper(file[i]); let coupe = pret;
+const couv = { ...COUVERTURE, sol: 1, x: -20, y: -8, w: 1040, h: 1536 };
+// Les pages se découpent au fur et à mesure : celles d'à côté sont toujours prêtes, les lointaines rendent leur mémoire
+const lots = [[couv], ...SCENES.map(s => [s.mur, s.sol, ...s.pieces])], prete = i => i < 0 || i > N || lots[i].every(q => q.tex), depart = clamp(+qs.get('page') || (qs.has('skip') ? 1 : 0), 0, N);
+for (const i of new Set([0, Math.max(1, Math.floor(depart)), Math.max(1, Math.ceil(depart))])) lots[i].forEach(decouper);
+function preparer(c) {
+  for (const i of [c, c + 1, c - 1, c + 2]) { if (i < 0 || i > N) continue; const q = lots[i].find(q => !q.tex); if (q) { decouper(q); return; } }
+  lots.forEach((l, i) => { if (i && Math.abs(i - c) > 2) for (const q of l) if (q.tex) { if (!q.partage) gl.deleteTexture(q.tex); if (q.glow) gl.deleteTexture(q.glow); q.tex = q.glow = null; } });
+}
 cv.addEventListener('webglcontextlost', e => e.preventDefault());
-cv.addEventListener('webglcontextrestored', () => { initGL(); communs = {}; for (const p of file) p.tex = p.glow = null; coupe = 0; });
+cv.addEventListener('webglcontextrestored', () => { initGL(); communs = {}; for (const p of lots.flat()) p.tex = p.glow = null; });
 
 // ---------- état ----------
 let p = depart, vp = 0, cible = depart, prise = null, t = 0, penX = 0, penY = 0, butX = 0, butY = 0, W = 1, H = 1, touche = false, bouge = false, tirees = 0;
@@ -167,15 +167,14 @@ function rendre(w, h) {
 // ---------- son : papier froissé et petites notes de boîte à musique ----------
 let ac, bruit, filtre, volume;
 const NOTES = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24];
-function son() {
-  if (ac) { if (ac.state !== 'running') ac.resume().catch(() => {}); return; }
-  try {
-    ac = new (window.AudioContext || window.webkitAudioContext)(); const b = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate), d = b.getChannelData(0); let c = 0; for (let i = 0; i < d.length; i++) { if (Math.random() < .004) c = Math.random(); c *= .9985; d[i] = (Math.random() * 2 - 1) * (.35 + c); }
+function son() {   // le papier passe par la même sortie que la chanson
+  if (ac || !window.Chanson?.ac) return; try { ac = Chanson.ac;
+    const b = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate), d = b.getChannelData(0); let c = 0; for (let i = 0; i < d.length; i++) { if (Math.random() < .004) c = Math.random(); c *= .9985; d[i] = (Math.random() * 2 - 1) * (.35 + c); }
     bruit = ac.createBufferSource(); bruit.buffer = b; bruit.loop = true; filtre = ac.createBiquadFilter(); filtre.type = 'bandpass'; filtre.frequency.value = 2400; filtre.Q.value = .6; volume = ac.createGain(); volume.gain.value = 0; bruit.connect(filtre).connect(volume).connect(ac.destination); bruit.start();
   } catch (_) { ac = null; }
 }
-function note(n, v = .11) {
-  if (!ac || ac.state !== 'running') return; const f = 392 * 2 ** (n / 12), t0 = ac.currentTime;
+function note(n, v = .11) {   // les notes se taisent sous la chanson
+  if (!ac || ac.state !== 'running' || window.Chanson?.joue()) return; const f = 392 * 2 ** (n / 12), t0 = ac.currentTime;
   for (const [m, g, d] of [[1, 1, 1.5], [2.76, .28, .5], [5.4, .1, .22]]) { const o = ac.createOscillator(), a = ac.createGain(); o.frequency.value = f * m; a.gain.setValueAtTime(0, t0); a.gain.linearRampToValueAtTime(v * g, t0 + .005); a.gain.exponentialRampToValueAtTime(.0001, t0 + d); o.connect(a).connect(ac.destination); o.start(t0); o.stop(t0 + d + .05); }
 }
 const buzz = v => { try { navigator.vibrate?.(v); } catch (_) {} };
@@ -185,7 +184,7 @@ const scene = () => { const i = Math.round(p); return i > 0 && Math.abs(p - i) <
 const COURSE = 440;   // course de la languette
 const posLanguette = s => { const g = s.languette.piece; return ecran([(g.x + 170 + s.tire * COURSE - 500) * .001, (N - s.i) * EP, 1.51]); };
 cv.addEventListener('pointerdown', e => {
-  touche = true; son(); if (prise) return; try { cv.setPointerCapture(e.pointerId); } catch (_) {}
+  touche = true; son(); if (p > .5) geste = t; if (prise) return; try { cv.setPointerCapture(e.pointerId); } catch (_) {}
   const s = scene(); prise = { id: e.pointerId, x: e.clientX, y: e.clientY, p, t: performance.now(), d: 0, vy: 0, ly: e.clientY, lt: performance.now() };
   if (s) { const [x, y] = posLanguette(s); if (Math.abs(e.clientX - x) < Math.max(70, W * .19) && Math.abs(e.clientY - y) < 46) { prise.s = s; prise.v0 = s.tire; prise.pas = ecran([(COURSE) * .001, 0, 1.51])[0] - ecran([0, 0, 1.51])[0]; } }
 });
@@ -198,7 +197,7 @@ cv.addEventListener('pointermove', e => {
   if (prise.axe === 'y') { bouge = true; cible = clamp(prise.p + clamp((prise.y - e.clientY) / (H * .52), -1, 1), -.04, N + .06); } else butX = clamp((prise.x - e.clientX) / W * 2.4, -1, 1);
 });
 const lache = e => {
-  if (!prise || e.pointerId !== prise.id) return; const g = prise; prise = null;
+  if (!prise || e.pointerId !== prise.id) return; if (p > .5) geste = t; const g = prise; prise = null;
   if (g.s) { const s = g.s; if (g.d < 9) s.but = s.but > .5 ? 0 : 1; else if (s.but > .82) s.but = 1; else if (s.but < .12) s.but = 0; if (s.but === 1) tirees++; return; }
   if (g.d < 9) { toucher(e.clientX, e.clientY); return; }
   if (g.axe === 'y') { const b = Math.round(g.p), de = cible - b; cible = clamp(Math.abs(g.vy) > .45 ? b + Math.sign(g.vy) * (Math.sign(g.vy) === Math.sign(de) ? 1 : 0) : Math.abs(de) > .3 ? b + Math.sign(de) : b, 0, N); } else butX = 0;
@@ -213,13 +212,22 @@ function toucher(x, y) {   // une pichenette sur le papier
 // pencher le téléphone : le relief se voit (Android ; ailleurs, glisser de côté)
 addEventListener('devicemotion', e => { const r = e.rotationRate; if (!r || r.beta === null || prise) return; const d = Math.min(.05, (e.interval > 1 ? e.interval / 1000 : e.interval) || .016); butX = clamp(butX + (r.gamma ?? 0) * d * .035, -1, 1); butY = clamp(butY + (r.alpha ?? 0) * d * .03, -1, 1); });
 
+// ---------- le livre suit la chanson ----------
+// Si elle ne touche à rien, chaque page se tourne quand la chanson y arrive, et la languette se tire. Un geste, et c'est elle qui mène ; 25 s sans y toucher, et le livre reprend.
+const ATTENTE = +qs.get("attente") || 25; let suit = false, geste = -99;
+function suivre() {
+  const T = window.Chanson?.joue() && Chanson.tour() === 0 ? Chanson.temps() : -1; suit = T >= 0 && !prise && t - geste > ATTENTE; if (!suit) return;
+  let i = 0; while (i < N && T >= TEMPS[i][0]) i++; if (!i || Math.abs(p - Math.round(p)) > .01 || cible !== Math.round(p)) return;
+  if (cible !== i) { cible += Math.sign(i - cible); return; } if (T >= TEMPS[i - 1][1] && T < TEMPS[i - 1][1] + 2) SCENES[i - 1].but = 1;
+}
+
 // ---------- boucle ----------
 const calme = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1;
 let avant = performance.now(), pAv = p, cran = 0, dit = '';
 function dire(m) { if (m === dit) return; dit = m; if (m) aide.textContent = m; aide.classList.toggle('la', !!m); }
 function avancer(dt) {
   t += dt; const f = prise && prise.axe === 'y' ? 260 : 34, am = prise && prise.axe === 'y' ? 30 : 10.5; vp += ((cible - p) * f - vp * am) * dt; p += vp * dt; if (Math.abs(cible - p) < .0004 && Math.abs(vp) < .002) { p = cible; vp = 0; }
-  p = clamp(p, -.03, N + .05); if (coupe < file.length) { p = Math.min(p, 1.02); }
+  p = clamp(p, -.03, N + .05); { const b = Math.floor(p) + 1, h = Math.ceil(pAv - .001); if (!prete(b)) p = Math.min(p, b - .98); if (h > 1 && p < h - 1 && !prete(h - 1)) p = Math.max(p, h - 1); }
   butX *= Math.exp(-dt * (prise ? 0 : .5)); butY *= Math.exp(-dt * .5); penX += (butX + Math.sin(t * .45) * calme * .22 - penX) * Math.min(1, dt * 5); penY += (butY + Math.sin(t * .33 + 1) * calme * .15 - penY) * Math.min(1, dt * 5);
   const i = Math.ceil(clamp(p, 0, N) - .001);
   SCENES.forEach(s => {
@@ -233,18 +241,18 @@ function avancer(dt) {
   if (volume) { const v = Math.abs(vp); volume.gain.setTargetAtTime(Math.min(.16, v * .07), ac.currentTime, .03); filtre.frequency.setTargetAtTime(1500 + Math.min(2600, v * 1300), ac.currentTime, .05); }
   if (Math.floor(pAv + .06) !== Math.floor(p + .06) && Math.abs(p - Math.round(p)) < .1) { buzz(12); [0, 4, 7].forEach((n, k) => setTimeout(() => note(n + 12, .06), k * 70)); }
   pAv = p;
-  const s = scene(); dire(coupe < file.length && cible > 1.02 ? '…' : p < .05 && !prise ? 'glisse vers le haut pour ouvrir' : s && s.i < 3 && s.tire < .05 && !tirees && !prise ? 'tire la languette' : s && s.i === 1 && s.tire > .9 && !prise ? 'glisse vers le haut pour tourner la page' : '');
+  const s = scene(); dire(p < .05 && !prise ? 'glisse vers le haut pour ouvrir' : s && s.i < 3 && s.tire < .05 && !tirees && !prise ? 'tire la languette' : s && s.i === 1 && s.tire > .9 && !prise ? 'glisse vers le haut pour tourner la page' : '');
 }
 let qual = 1, lent = 0, vite = 0;
 function taille() { const d = Math.min(devicePixelRatio || 1, 2.5) * qual; W = innerWidth; H = innerHeight; cv.width = Math.round(W * d); cv.height = Math.round(H * d); }
 addEventListener('resize', taille); taille();
 function image(n) {
-  requestAnimationFrame(image); const ms = n - avant, dt = clamp(ms / 1000, .001, .04); if (coupe >= file.length && ms < 200) { lent = ms > 24 ? lent + 1 : Math.max(0, lent - .5); if (lent > 40 && qual > .55) { qual *= .84; lent = 0; taille(); } }   // image trop lente : on allège avant = n;
-  if (coupe < file.length) { const q = file[coupe++]; decouper(q); }
+  requestAnimationFrame(image); const ms = n - avant, dt = clamp(ms / 1000, .001, .04); if (prete(Math.round(p) + 1) && ms < 200) { lent = ms > 24 ? lent + 1 : Math.max(0, lent - .5); if (lent > 40 && qual > .55) { qual *= .84; lent = 0; taille(); } }   // image trop lente : on allège avant = n;
+  preparer(clamp(Math.round(p), 0, N)); suivre();
   avancer(dt); cam = camera(cv.width, cv.height); monter(); rendre(cv.width, cv.height);
 }
 SCENES.forEach(s => { s.lum = s.lumiere(s.tire); s.pieces.forEach(q => { if (depart === s.i) q.e = 1; }); });
 requestAnimationFrame(image);
 window.wallpaper = (w, h) => { const g = [cv.width, cv.height], pe = [penX, penY]; cv.width = w; cv.height = h; penX = penY = 0; if (p < .5) { /* la couverture, telle quelle */ } cam = camera(w, h); monter(); rendre(w, h); const c = toile(w, h); c.getContext('2d').drawImage(cv, 0, 0); [cv.width, cv.height] = g; [penX, penY] = pe; cam = camera(...g); monter(); rendre(...g); return c; };
-window.essai = { get etat() { return { p: +p.toFixed(3), cible, tire: SCENES.map(s => +s.tire.toFixed(2)), coupe, total: file.length, pieces: liste?.length, son: ac?.state }; }, languette: () => { const s = scene(); return s && posLanguette(s); }, va: v => { cible = v; } };
+window.essai = { get etat() { return { p: +p.toFixed(3), cible, tire: SCENES.map(s => +s.tire.toFixed(2)), pretes: lots.map((_, i) => +prete(i)).join(''), auto: suit, chanson: window.Chanson?.etat, pieces: liste?.length, son: ac?.state }; }, languette: () => { const s = scene(); return s && posLanguette(s); }, va: v => { cible = v; } };
 })();
